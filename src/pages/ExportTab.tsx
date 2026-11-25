@@ -2076,10 +2076,15 @@ export function ExportTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
           </div>
         )}
         {scheme && (
-          <div className={`inline-notice${lintState.error ? ' error' : ''}`}>
+          <div className={`inline-notice${lintState.error ? ' error' : lintState.warn ? ' warn' : ''}`}>
             <span>
-              导出前检查：{lintState.error} error · {lintState.warn} warn · {lintState.info} info。
-              {lintState.error > 0 ? ' 默认只提示，导出时会再次确认。' : ' 不影响导出。'}
+              {lintState.error > 0
+                ? `导出前检查：${lintState.error} 个阻断项、${lintState.warn} 个警告。默认只提示，导出时会再次确认。`
+                : lintState.warn > 0
+                  ? `导出前检查：${lintState.warn} 个警告${lintState.info > 0 ? `，另有 ${lintState.info} 条提示可在检查结果里查看` : ''}。不影响导出。`
+                  : lintState.info > 0
+                    ? `导出前检查：没有阻断项或警告；${lintState.info} 条提示可在检查结果里查看。`
+                    : '导出前检查：没有发现问题。'}
             </span>
             <button className="btn ghost" onClick={() => onGo?.('check')}>查看检查结果</button>
           </div>

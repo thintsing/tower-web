@@ -2,6 +2,7 @@
 // 规则顺序由导出管线的 prepareSchemeForExport 决定，见 ruleExplain.ts。
 import { splitRuleFields } from './scheme'
 import { CHINA_IP_CIDRS } from './chinaCIDRs'
+import { DOMAIN_TYPES } from './ruleKeys'
 
 export type QueryKind = 'domain' | 'ipv4' | 'ipv6' | 'url' | 'unknown'
 
@@ -35,7 +36,6 @@ interface RuleLike {
   options?: string[]
 }
 
-const DOMAIN_TYPES = new Set(['DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-WILDCARD', 'DOMAIN-REGEX'])
 const IP_TYPES = new Set(['IP-CIDR', 'IP-CIDR6', 'IP6-CIDR', 'IP-SUFFIX', 'GEOIP', 'IP-ASN'])
 const SOURCE_TYPES = new Set([
   'SRC-IP', 'SRC-IP-CIDR', 'SRC-IP-CIDR6', 'SRC-GEOIP', 'SRC-IP-ASN',

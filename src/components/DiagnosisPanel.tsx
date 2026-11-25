@@ -200,6 +200,19 @@ export function DiagnosisPanel({
   // error / warn 以及其它可操作提示优先展示；重复/遮蔽单独折叠。
   const signalRelevant = relevant.filter((item) => !NOISE_CODES.has(item.issue.code))
   const signalOthers = others.filter((item) => !NOISE_CODES.has(item.issue.code))
+  // 提示级条目不参与「先修阻断项」的阅读顺序，按原因折叠；error / warn 保持展开。
+  const blockingRelevant = signalRelevant.filter((item) => item.issue.level !== 'info')
+  const infoRelevant = signalRelevant.filter((item) => item.issue.level === 'info')
+  const infoGroups: Array<{ code: string; items: RankedIssue[] }> = []
+  {
+    const byCode = new Map<string, RankedIssue[]>()
+    for (const item of infoRelevant) {
+      const list = byCode.get(item.issue.code) ?? []
+      list.push(item)
+      byCode.set(item.issue.code, list)
+    }
+    for (const [code, items] of byCode) infoGroups.push({ code, items })
+  }
 
   useEffect(() => {
     setError('')
@@ -734,17 +747,18 @@ export function DiagnosisPanel({
                 </div>
               </div>
             )}
-            {signalRelevant.length === 0 ? (
+            {blockingRelevant.length === 0 ? (
               <div className="diag-context-empty">
                 <strong>没有和这条流量直接相关的 error / warn</strong>
                 <span>
                   方案整体还有 {signalOthers.length} 条其它检查项
-                  {noiseItems.length > 0 && `，另有 ${noiseItems.length} 条重复/遮蔽提示已折叠在下方`}。
+                  {infoRelevant.length > 0 && `，${infoRelevant.length} 条提示已按原因折叠`}
+                  {noiseItems.length > 0 && `，另有 ${noiseItems.length} 条重复/遮蔽提示已折叠`}。
                 </span>
               </div>
             ) : (
               <ul className="diag-issues">
-                {signalRelevant.slice(0, 8).map((item) => (
+                {blockingRelevant.slice(0, 8).map((item) => (
                   <IssueCard
                     key={item.issue.id}
                     item={item}
@@ -755,8 +769,27 @@ export function DiagnosisPanel({
                 ))}
               </ul>
             )}
-            {signalRelevant.length > 8 && (
-              <div className="diag-meta">还有 {signalRelevant.length - 8} 条相关内容，建议先修完上面的高相关项。</div>
+            {blockingRelevant.length > 8 && (
+              <div className="diag-meta">还有 {blockingRelevant.length - 8} 条相关内容，建议先修完上面的高相关项。</div>
+            )}
+            {infoGroups.length > 0 && (
+              <details className="diag-noise">
+                <summary>提示 {infoRelevant.length} 条（默认折叠，按原因合并）</summary>
+                <ul className="diag-issues">
+                  {infoGroups.map(({ code, items }) => (
+                    <IssueCard
+                      key={code}
+                      item={items[0]}
+                      onApplyFix={performFix}
+                      onLocate={onLocate}
+                      onGo={onGo}
+                    />
+                  ))}
+                </ul>
+                {infoGroups.some(({ items }) => items.length > 1) && (
+                  <div className="diag-meta">同原因提示只展示第一条；修好代表条目后其余会同步消失。</div>
+                )}
+              </details>
             )}
             {noiseItems.length > 0 && (
               <details className="diag-noise">

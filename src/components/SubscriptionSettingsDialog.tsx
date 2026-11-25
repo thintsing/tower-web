@@ -351,6 +351,7 @@ export function SubscriptionSettings({
     <>
       {variant === 'dialog' && <h3>订阅设置</h3>}
       <div className="settings-body">
+        <section id="settings-preferences" className="settings-section-anchor">
         <label className="setting-toggle">
           <input
             type="checkbox"
@@ -406,7 +407,7 @@ export function SubscriptionSettings({
           </span>
         </label>
         <div className="settings-divider" />
-        <div className="settings-data-head">
+        <div className="settings-data-head settings-section-anchor" id="settings-health">
           <div>
             <strong>订阅健康</strong>
             <small>
@@ -473,9 +474,10 @@ export function SubscriptionSettings({
           <i aria-hidden="true" />
           自动刷新同样由本机服务发起，不会经过第三方转换服务。
         </div>
+        </section>
 
         <div className="settings-divider" />
-        <div className="settings-data-head">
+        <div className="settings-data-head settings-section-anchor" id="settings-lan">
           <div>
             <strong>局域网与访问密钥</strong>
             <small>控制手机 / 其他设备能否访问塔台，以及管理 API 是否需要密钥。</small>
@@ -582,7 +584,7 @@ export function SubscriptionSettings({
         {!DEMO_MODE && serverAccessNotice && <div className="inline-notice" role="status">{serverAccessNotice}</div>}
 
         <div className="settings-divider" />
-        <div className="settings-data-head">
+        <div className="settings-data-head settings-section-anchor" id="settings-backup">
           <div>
             <strong>数据备份</strong>
             <small>导出或恢复订阅、自有节点、自定义规则方案、规则集和导出设置。</small>
@@ -666,7 +668,7 @@ export function SubscriptionSettings({
         {backupNotice && <div className="inline-notice" role="status">{backupNotice}</div>}
         <WorkspaceHistoryPanel open={open} />
         <div className="settings-divider" />
-        <div className="settings-data-head">
+        <div className="settings-data-head settings-section-anchor" id="settings-checkup">
           <div>
             <strong>数据体检</strong>
             <small>
@@ -747,7 +749,7 @@ export function SubscriptionSettings({
           )}
         </div>
         <div className="settings-divider" />
-        <div className="settings-data-head">
+        <div className="settings-data-head settings-section-anchor" id="settings-reset">
           <div>
             <strong className="danger-text">重置所有配置</strong>
             <small>删除本机的订阅、节点、方案、规则集、导出设置、版本历史和 Tailscale Auth Key，然后重新加载页面。</small>
@@ -827,6 +829,18 @@ export function SubscriptionSettings({
             <div className="sub">刷新、提醒、局域网访问、数据备份与规则集历史</div>
           </div>
         </div>
+        <nav className="settings-toc" aria-label="设置导航">
+          {[
+            ['settings-preferences', '基础偏好'],
+            ['settings-health', '订阅健康'],
+            ['settings-lan', '局域网与密钥'],
+            ['settings-backup', '备份与历史'],
+            ['settings-checkup', '数据体检'],
+            ['settings-reset', '重置'],
+          ].map(([id, label]) => (
+            <a key={id} href={`#${id}`}>{label}</a>
+          ))}
+        </nav>
         <div className="card">{content}</div>
       </div>
     )

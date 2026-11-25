@@ -17,7 +17,8 @@ export default defineConfig({
             }
           }
           if (id.includes('chinaCIDRs')) return 'rules-cidrs'
-          if (id.includes('/src/rules/') || id.includes('/src/parser/')) return 'rules'
+          // 规则 / 解析模块交给 Rollup 按引用关系切分：整体打成一块会让
+          // 懒加载页面依赖的匹配器、CIDR 表被入口静态预加载。
         },
       },
     },

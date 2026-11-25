@@ -9,7 +9,6 @@ import { ruleSetRefreshFailure, ruleSetRefreshSuccess } from './rules/ruleSetRef
 import { fetchRuleSet, inferRuleSetBehavior } from './rules/ruleSets'
 import type { ManualNodeImportResult } from './manualNodes'
 import { MAX_BATCH_SUBSCRIPTIONS, splitSubscriptionURLs, subscriptionLabel } from './batchSubscriptions'
-import { nodeShareText } from './generator/shareLink'
 import { nodeTransportCapability } from './generator/nodeCapabilities'
 import { resolveHostedBaseURL } from './rules/remoteFormats'
 import { copyToClipboard } from './util/browser'
@@ -24,16 +23,11 @@ import { Highlight } from './components/Highlight'
 import { Icon } from './components/Icon'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { QRCodeDialog } from './components/QRCodeDialog'
-import { TailnetTab } from './pages/TailnetTab'
-import { CheckTab } from './pages/CheckTab'
-import { RulesTab } from './pages/RulesTab'
-import { ExportTab } from './pages/ExportTab'
 import { ManualNodeEditorDialog } from './components/ManualNodeEditorDialog'
 import { SourceUsage, shouldShowSourceUsage } from './components/SourceUsage'
 import { UserAgentField } from './components/UserAgentField'
 import { FlowRail } from './components/FlowRail'
 import { WorkspaceStatusBanner } from './components/WorkspaceStatusBanner'
-import { SubscriptionSettings } from './components/SubscriptionSettingsDialog'
 import { useWorkspaceStatus } from './workspaceSync'
 import { autoRefreshReady, buildRefreshReport, describeRefreshReport, dismissRefreshReport, publishRefreshReport, refreshFailureText, selectRefreshTargets, useRefreshReport, type RefreshOutcome } from './subscriptionRefreshReport'
 import { READONLY_NOTE, writeGuard } from './util/readOnlyUi'
@@ -50,6 +44,13 @@ const localPrefs = createSafeStorage(browserStorage)
 // 地图与扫码只在对应面板出现时才加载，避免把 d3/map 和 jsQR 塞进首屏。
 const WorldMapSVG = lazy(() => import('./worldmap/WorldMapSVG').then((mod) => ({ default: mod.WorldMapSVG })))
 const QrScanner = lazy(() => import('./components/QrScanner').then((mod) => ({ default: mod.QrScanner })))
+// 非默认页按需加载：规则 / 诊断 / 导出依赖大体积规则匹配与生成器，不进入首屏。
+const RulesTab = lazy(() => import('./pages/RulesTab').then((mod) => ({ default: mod.RulesTab })))
+const CheckTab = lazy(() => import('./pages/CheckTab').then((mod) => ({ default: mod.CheckTab })))
+const ExportTab = lazy(() => import('./pages/ExportTab').then((mod) => ({ default: mod.ExportTab })))
+const TailnetTab = lazy(() => import('./pages/TailnetTab').then((mod) => ({ default: mod.TailnetTab })))
+const SubscriptionSettings = lazy(() =>
+  import('./components/SubscriptionSettingsDialog').then((mod) => ({ default: mod.SubscriptionSettings })))
 
 /** 示例工作区的「恢复示例数据」：只清演示命名空间，再按种子数据重新载入。 */
 function restoreDemoWorkspace(): void {
@@ -1099,6 +1100,7 @@ const NodeRow = memo(function NodeRow({
   const [copiedURI, setCopiedURI] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
   const [networkOrg, setNetworkOrg] = useState<NetworkOrganization | null | undefined>(undefined)
+  const [shareURI, setShareURI] = useState<string | null>(null)
 
   useEffect(() => {
     if (!expanded || !node.server) return
@@ -1109,6 +1111,22 @@ const NodeRow = memo(function NodeRow({
     })
     return () => { cancelled = true }
   }, [expanded, node.server])
+
+  // 分享链接只在展开详情时生成；生成器与规则 CIDR 表因此不进入首屏。
+  useEffect(() => {
+    if (!expanded) {
+      setShareURI(null)
+      return
+    }
+    let cancelled = false
+    setShareURI(null)
+    void import('./generator/shareLink').then((mod) => {
+      if (!cancelled) setShareURI(mod.nodeShareText(node) ?? '')
+    }).catch(() => {
+      if (!cancelled) setShareURI('')
+    })
+    return () => { cancelled = true }
+  }, [expanded, node])
 
   if (node.isSubscriptionMetadata) {
     return <div className="notice">{node.name}</div>
@@ -1122,7 +1140,6 @@ const NodeRow = memo(function NodeRow({
     : regionForName(node.name)
       ? '节点名称'
       : node.detectedCountry ? '离线 IP' : '未知'
-  const shareURI = nodeShareText(node)
   const capability = nodeTransportCapability(node)
   const methodText = method === 'icmp'
     ? 'ICMP 近似（服务器可达性，非 UDP RTT）'
@@ -1396,6 +1413,8 @@ const NodeRow = memo(function NodeRow({
               </button>
               <button className="btn ghost" onClick={() => setQrOpen(true)}>二维码</button>
             </div>
+          ) : shareURI === null ? (
+            <div className="hint">正在生成分享链接…</div>
           ) : (
             <div className="hint">这个节点来自 Clash 配置，没有原始分享链接；它仍会正常写入导出配置。</div>
           )}
@@ -2985,23 +3004,25 @@ export function App() {
         </div>
         <div className="sheet">
           {showFlow && <FlowRail steps={flowSteps} current={flowCurrent} onGo={goFlowStep} />}
-          {tab === 'sub' && <SubscriptionTab onGo={switchTab} />}
-          {tab === 'rules' && (
-            <RulesTab
-              onGo={switchTab}
-              locateIssue={pendingLocate}
-              onLocateConsumed={() => setPendingLocate(null)}
-            />
-          )}
-          {tab === 'check' && (
-            <CheckTab
-              onGo={switchTab}
-              onLocate={(issue) => { setPendingLocate(issue); switchTab('rules') }}
-            />
-          )}
-          {tab === 'export' && <ExportTab onGo={switchTab} />}
-          {tab === 'tailnet' && <TailnetTab />}
-          {tab === 'settings' && <SubscriptionSettings open variant="page" />}
+          <Suspense fallback={<div className="hint" style={{ padding: 16 }}>页面加载中…</div>}>
+            {tab === 'sub' && <SubscriptionTab onGo={switchTab} />}
+            {tab === 'rules' && (
+              <RulesTab
+                onGo={switchTab}
+                locateIssue={pendingLocate}
+                onLocateConsumed={() => setPendingLocate(null)}
+              />
+            )}
+            {tab === 'check' && (
+              <CheckTab
+                onGo={switchTab}
+                onLocate={(issue) => { setPendingLocate(issue); switchTab('rules') }}
+              />
+            )}
+            {tab === 'export' && <ExportTab onGo={switchTab} />}
+            {tab === 'tailnet' && <TailnetTab />}
+            {tab === 'settings' && <SubscriptionSettings open variant="page" />}
+          </Suspense>
         </div>
       </main>
     </div>

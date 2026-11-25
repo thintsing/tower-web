@@ -672,6 +672,26 @@ dialog.freeze-dialog { width: min(560px, 94vw); }
   color: var(--faint);
 }
 .settings-body { margin-top: 14px; }
+.settings-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.settings-toc a {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-decoration: none;
+}
+.settings-toc a:hover,
+.settings-toc a:focus-visible {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.settings-section-anchor { scroll-margin-top: 16px; }
 .setting-toggle {
   display: flex;
   align-items: flex-start;

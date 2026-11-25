@@ -3,6 +3,9 @@ import type { RoutingRule } from '../models/types'
 
 const LEADING_EMOJI = /^((?:\p{Extended_Pictographic}|\u{1F1E6}-\u{1F1FF}|\uFE0F|\u200D|\u20E3)+)\s*/u
 
+/** 域名类规则类型；放在轻量模块里，避免方案检查被迫加载匹配器与 CIDR 表。 */
+export const DOMAIN_TYPES = new Set(['DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD', 'DOMAIN-WILDCARD', 'DOMAIN-REGEX'])
+
 /** 组名去掉开头 Emoji 后比较，避免“🚀 节点选择”和“节点选择”被当成两个组。 */
 export function normalizedPolicyName(name: string): string {
   const trimmed = name.trim()
