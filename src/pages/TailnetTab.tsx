@@ -69,8 +69,10 @@ function TailnetEditorDialog({
   const updateTailnet = useStore((s) => s.updateTailnet)
   const deleteTailnet = useStore((s) => s.deleteTailnet)
   const setTailnetAuthKey = useStore((s) => s.setTailnetAuthKey)
-  const readOnly = useWorkspaceStatus().readOnly
+  const workspaceStatus = useWorkspaceStatus()
+  const readOnly = workspaceStatus.readOnly
   const savedAuthKey = tailnetAuthKeys[item.connection.id] ?? ''
+  const serverMode = workspaceStatus.mode === 'server'
   const [name, setName] = useState(item.connection.name)
   const [controlURL, setControlURL] = useState(item.connection.controlURLString ?? '')
   const [authKey, setAuthKey] = useState(savedAuthKey)
@@ -175,7 +177,10 @@ function TailnetEditorDialog({
             </div>
             <div className="hint">
               Stash 可留空，在客户端打开节点 → Tailscale → 开始认证；Clash / mihomo 和 sing-box 需要它。
-              Surge 在客户端里登录，不写 Key。生成时打开 Reusable，设备加入后关闭 Key Expiry；只保存本机，不同步。
+              Surge 在客户端里登录，不写 Key。生成时打开 Reusable，设备加入后关闭 Key Expiry。
+              {serverMode
+                ? '服务器模式下会随工作区保存到服务端，并同步到其他已授权设备。'
+                : '只保存在本浏览器，不同步。'}
             </div>
           </div>
           <div className="field" style={{ gridColumn: '1 / -1' }}>

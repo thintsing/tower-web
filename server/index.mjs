@@ -1874,12 +1874,26 @@ function countryCodeForAddress(address) {
 }
 
 const ipCountryCache = new Map()
+const IP_COUNTRY_CACHE_LIMIT = 512
+
+/** 有容量上限的 TTL 缓存：命中时刷新 LRU 顺序，写入时淘汰最旧条目。 */
+function rememberIPCountry(key, value) {
+  ipCountryCache.delete(key)
+  ipCountryCache.set(key, value)
+  while (ipCountryCache.size > IP_COUNTRY_CACHE_LIMIT) {
+    const oldest = ipCountryCache.keys().next().value
+    if (oldest === undefined) break
+    ipCountryCache.delete(oldest)
+  }
+}
+
 async function handleIPCountry(url, res) {
   const rawHost = url.searchParams.get('host')?.trim()
   if (!rawHost) return json(res, 400, { error: '缺少 host 参数' })
   if (rawHost.length > 2048) return json(res, 400, { error: 'host 过长' })
   const cached = ipCountryCache.get(rawHost)
   if (cached && Date.now() - cached.at < 24 * 60 * 60 * 1000) {
+    rememberIPCountry(rawHost, cached)
     return json(res, 200, {
       country: cached.country,
       address: cached.address,
@@ -1900,7 +1914,7 @@ async function handleIPCountry(url, res) {
   const country = address ? countryCodeForAddress(address) : null
   const network = address ? organizationForAddress(loadIPASNDatabase(), address) : null
   if (address) {
-    ipCountryCache.set(rawHost, {
+    rememberIPCountry(rawHost, {
       country,
       address,
       asn: network?.asn,
@@ -1962,16 +1976,57 @@ function validatedDoHURL(value) {
   return endpoint
 }
 
+/** DoH 服务器本身也要过网络守卫；本机 / 已放行请求保持原行为。 */
+async function assertDoHEndpointAllowed(endpoint, lookupContext) {
+  const hostname = endpoint.hostname.replace(/^\[|\]$/g, '')
+  if (isIP(hostname)) {
+    assertResolvedAddressAllowed(hostname, lookupContext)
+    return
+  }
+  const addresses = await lookup(hostname, { all: true, verbatim: true })
+  if (addresses.length === 0) throw new Error('DoH 地址无法解析')
+  for (const item of addresses) {
+    assertResolvedAddressAllowed(item.address, lookupContext)
+  }
+}
+
+/** DoH 正常只返回很小的 JSON；流式读取并拒绝超限正文。 */
+async function readLimitedText(response, limit) {
+  const declared = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > limit) throw new Error('DoH 响应过大')
+  if (!response.body) {
+    const text = await response.text()
+    if (Buffer.byteLength(text) > limit) throw new Error('DoH 响应过大')
+    return text
+  }
+  const reader = response.body.getReader()
+  const chunks = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel().catch(() => {})
+      throw new Error('DoH 响应过大')
+    }
+    chunks.push(Buffer.from(value))
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 /** RFC 8484 的 JSON 接口（Cloudflare / NextDNS 等公共 DoH 均支持）。 */
 async function resolveViaDoH(hostname, endpoint) {
   const query = new URL(endpoint.href)
   query.searchParams.set('name', hostname)
   const response = await fetch(query, {
     headers: { accept: 'application/dns-json' },
+    // 公共 DoH 不需要重定向；跟随会让已校验的目标跳到未校验地址。
+    redirect: 'error',
     signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) throw new Error(`DoH 返回 HTTP ${response.status}`)
-  const payload = await response.json()
+  const payload = JSON.parse(await readLimitedText(response, 512 * 1024))
   if (payload?.Status !== undefined && payload.Status !== 0) {
     throw new Error(`DoH 解析失败（Status ${payload.Status}）`)
   }
@@ -2187,6 +2242,16 @@ async function handleFetch(url, options, res, lookupContext = { localRequest: fa
   } catch (error) {
     return json(res, 400, { error: error.message })
   }
+  if (dohEndpoint) {
+    try {
+      await assertDoHEndpointAllowed(dohEndpoint, lookupContext)
+    } catch (error) {
+      return json(res, 400, {
+        error: `DoH 地址被拦截：${error?.message ?? '目标地址不被允许'}`,
+        code: 'doh_blocked',
+      })
+    }
+  }
 
   let upstream
   // 有 DoH 时用 http(s).request + 自定义 lookup（Node 的 fetch 不暴露 DNS）；
@@ -2280,6 +2345,18 @@ async function probeOnce(host, port, timeout, signal) {
   }
 }
 
+/** 域名探测先解析并过守卫；返回实际连接地址，避免解析前后换目标。 */
+async function probeTargetAddress(host, lookupContext) {
+  if (isIP(host)) return host
+  const addresses = await lookup(host, { all: true, verbatim: true })
+  if (addresses.length === 0) throw new Error('ENOTFOUND')
+  for (const item of addresses) {
+    assertResolvedAddressAllowed(item.address, lookupContext)
+  }
+  addresses.sort((a, b) => a.family - b.family)
+  return addresses[0].address
+}
+
 async function handleProbe(url, res, lookupContext = { localRequest: false, allowPrivate: false }) {
   const host = url.searchParams.get('host')?.trim()
   const portText = url.searchParams.get('port')
@@ -2290,30 +2367,43 @@ async function handleProbe(url, res, lookupContext = { localRequest: false, allo
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
     return json(res, 400, { ok: false, error: 'host/port 无效' })
   }
-  // 字面 IP 的私网探测入口层拦截：域名指向私网的情况 probe 暂不拦，
-  // 因为合法场景（用塔台测 NAS 端口）和探测内网的风险难以在域名层区分。
-  if (isIP(host) && isPrivateAddress(host) && !allowPrivateNetworkFor(lookupContext.localRequest, lookupContext.allowPrivate)) {
+  const allowPrivate = allowPrivateNetworkFor(lookupContext.localRequest, lookupContext.allowPrivate)
+  // 字面 IP 的私网探测入口层拦截；域名同样要解析后校验，否则
+  // 局域网调用者可以用指向内网的域名绕过检查。
+  if (isIP(host) && isPrivateAddress(host) && !allowPrivate) {
     return json(res, 400, { ok: false, error: PRIVATE_BLOCKED_MESSAGE })
+  }
+  let target = host
+  if (!allowPrivate) {
+    try {
+      target = await probeTargetAddress(host, lookupContext)
+    } catch (error) {
+      const message = String(error?.message ?? '')
+      if (message === PRIVATE_BLOCKED_MESSAGE || message === BLOCKED_TARGET_MESSAGE) {
+        return json(res, 400, { ok: false, error: message })
+      }
+      return json(res, 200, { ok: false, error: error?.code ?? 'ENOTFOUND', attempts: 0 })
+    }
   }
   try {
     if (mode === 'icmp') {
-      const result = await probeICMP(host, Math.min(timeout, 1500))
+      const result = await probeICMP(target, Math.min(timeout, 1500))
       return result.ok
         ? json(res, 200, { ok: true, ms: result.ms, method: 'icmp', attempts: 1 })
         : json(res, 200, { ok: false, error: result.error, attempts: 1 })
     }
     let attempts = 0
     if (mode === 'automatic') {
-      const icmp = await probeICMP(host, Math.min(timeout, 1500))
+      const icmp = await probeICMP(target, Math.min(timeout, 1500))
       if (icmp.ok) return json(res, 200, { ok: true, ms: icmp.ms, method: 'icmp', attempts: 1 })
       attempts = 1
     }
     // TCP：先按正常阈值；失败且属可重试错误时放宽阈值再探一次。
-    let result = await probeOnce(host, port, timeout, res.destroyed ? AbortSignal.timeout(0) : undefined)
+    let result = await probeOnce(target, port, timeout, res.destroyed ? AbortSignal.timeout(0) : undefined)
     attempts += 1
     if (!result.ok && RETRYABLE_PROBE_ERRORS.has(result.error) && !res.destroyed) {
       attempts += 1
-      result = await probeOnce(host, port, Math.min(timeout * 2, 10000), undefined)
+      result = await probeOnce(target, port, Math.min(timeout * 2, 10000), undefined)
     }
     if (result.ok) {
       json(res, 200, { ok: true, ms: result.ms, method: 'tcp', attempts })

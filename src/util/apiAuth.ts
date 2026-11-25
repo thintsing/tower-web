@@ -52,7 +52,8 @@ export function apiFetch(input: string, init: RequestInit = {}): Promise<Respons
   if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) {
     return fetch(input, init)
   }
-  if (!url.searchParams.has('key')) url.searchParams.set('key', key)
+  // 只放在请求头里：URL 会进反向代理日志、浏览器历史和 Referer，
+  // 服务端 presentedAPIToken 已支持 X-Tower-Key，无需再带 ?key=。
   const headers = new Headers(init.headers)
   headers.set('x-tower-key', key)
   return fetch(url.toString(), { ...init, headers })

@@ -234,6 +234,20 @@ async function main(): Promise<void> {
         assert.equal(res.status, 400)
         assert.match(await res.text(), /私网|回环/)
       })
+      await check('局域网请求：/api/probe 域名解析到回环也被拦截', async () => {
+        const lan = LAN_CANDIDATES[0]
+        const res = await fetch(`${lan}/api/probe?host=localhost&port=443&key=${encodeURIComponent(token)}`)
+        assert.equal(res.status, 400)
+        assert.match(await res.text(), /私网|回环/)
+      })
+      await check('局域网请求：自定义 DoH 指向私网默认拦截', async () => {
+        const lan = LAN_CANDIDATES[0]
+        const target = encodeURIComponent('http://example.com/sub')
+        const doh = encodeURIComponent('https://127.0.0.1:8443/dns-query')
+        const res = await fetch(`${lan}/api/fetch?url=${target}&doh=${doh}&key=${encodeURIComponent(token)}`)
+        assert.equal(res.status, 400)
+        assert.match(await res.text(), /DoH|私网|回环/)
+      })
       await check('允许局域网访问私网：开关开启后放行，关闭后恢复拦截', async () => {
         const lan = LAN_CANDIDATES[0]
         const target = encodeURIComponent('http://127.0.0.1:1/sub')
