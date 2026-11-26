@@ -4,7 +4,6 @@ import { allRegions, regionForName, regionForNode } from './models/region'
 import type { TabKey } from './models/navigation'
 import { enabledNodes, isSourceEnabled, nodeExactKey, useStore } from './store'
 import { BUILTIN_SCHEMES } from './rules/scheme'
-import { runBuiltinUpdateCheckOnOpen } from './rules/upstreamOnOpen'
 import { ruleSetRefreshFailure, ruleSetRefreshSuccess } from './rules/ruleSetRefresh'
 import type { ManualNodeImportResult } from './manualNodes'
 import { MAX_BATCH_SUBSCRIPTIONS, splitSubscriptionURLs, subscriptionLabel } from './batchSubscriptions'
@@ -2812,8 +2811,11 @@ export function App() {
     if (builtinUpdateCheckStarted.current) return
     if (workspaceMode === 'unknown') return
     builtinUpdateCheckStarted.current = true
-    const run = () => {
+    const run = async () => {
       const state = useStore.getState()
+      // upstreamOnOpen → upstreamScheme → ruleSets 是一条静态依赖链；
+      // 动态引入后规则解析器不进入首屏，打开页面后再按需加载。
+      const { runBuiltinUpdateCheckOnOpen } = await import('./rules/upstreamOnOpen')
       void runBuiltinUpdateCheckOnOpen(
         {
           mode: workspaceMode,
@@ -2827,10 +2829,10 @@ export function App() {
       )
     }
     if (useStore.persist.hasHydrated()) {
-      run()
+      void run()
       return
     }
-    return useStore.persist.onFinishHydration(run)
+    return useStore.persist.onFinishHydration(() => { void run() })
   }, [workspaceMode])
 
   // 在线规则集订阅的打开时刷新；只更新「我的规则集」快照，不改方案快照。
