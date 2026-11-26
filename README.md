@@ -436,6 +436,7 @@ Dockerfile / docker-compose.yml  容器镜像与本地编排
 | 离线 IP 国家 / ASN 库 | [sapics/ip-location-db](https://github.com/sapics/ip-location-db) | PDDL-1.0 |
 | 世界地图 | [world-atlas](https://github.com/topojson/world-atlas) / [Natural Earth](https://www.naturalearthdata.com/) | ISC / public domain |
 | 客户端图标 | 各客户端官方素材 | 商标 / 各自版权 |
+| 字体（Archivo / IBM Plex） | [Omnibus-Type/Archivo](https://github.com/Omnibus-Type/Archivo) / [IBM/plex](https://github.com/IBM/plex) | SIL OFL 1.1（自托管 latin 子集） |
 | npm 依赖 | 各上游仓库 | MIT / ISC 等 |
 
 - **源码**：MIT，见 [LICENSE](LICENSE)。

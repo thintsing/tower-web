@@ -3,6 +3,16 @@ import { App } from './App'
 import { captureAPIKeyFromURL } from './util/apiAuth'
 import { enterDemoMode, initWorkspaceSync } from './workspaceSync'
 import { DEMO_MODE } from './demo/demoMode'
+// 字体随构建自托管，只打包实际用到的 latin 子集，避免运行时依赖 fonts.googleapis.com。
+// 中文回退到系统字体（PingFang SC / Microsoft YaHei），不下载 CJK 字库。
+import '@fontsource/archivo/latin-500.css'
+import '@fontsource/archivo/latin-600.css'
+import '@fontsource/archivo/latin-700.css'
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import '@fontsource/ibm-plex-mono/latin-500.css'
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-500.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
 import './styles.css'
 
 captureAPIKeyFromURL()

@@ -13,7 +13,8 @@ Tower Web 的源码以 **MIT** 许可发布，见仓库根目录 `LICENSE`。
 | sapics/ip-location-db | <https://github.com/sapics/ip-location-db> | PDDL-1.0 | `server/ip-country/` 离线 IP 国家库 |
 | world-atlas | <https://github.com/topojson/world-atlas> | ISC | `public/world-atlas.json` |
 | Natural Earth | <https://www.naturalearthdata.com/> | Public domain | 地图与国家/地区坐标来源 |
-| IBM Plex | <https://github.com/IBM/plex> | SIL OFL 1.1 | 通过 Google Fonts 运行时加载 |
+| IBM Plex | <https://github.com/IBM/plex> | SIL OFL 1.1 | 自托管 woff2（`@fontsource`，latin 子集） |
+| Archivo | <https://github.com/Omnibus-Type/Archivo> | SIL OFL 1.1 | 自托管 woff2（`@fontsource`，latin 子集） |
 
 Tower Web 不是 Tower iOS 的官方发行版，也不代表上游对本项目的背书。
 
@@ -113,10 +114,13 @@ Tower Web 不是 Tower iOS 的官方发行版，也不代表上游对本项目�
 
 ## 6. 字体
 
-- IBM Plex Sans / IBM Plex Mono 通过 Google Fonts 的 CSS 在运行时加载，未随仓库
-  打包字体文件。
-- 上游：<https://github.com/IBM/plex>
-- 许可证：SIL Open Font License 1.1。
+- Archivo、IBM Plex Sans、IBM Plex Mono 通过 `@fontsource/*` 随构建打包为自托管
+  woff2（只含 latin 子集），运行时不请求 Google Fonts。
+- 上游：<https://github.com/Omnibus-Type/Archivo>、<https://github.com/IBM/plex>
+- 许可证：SIL Open Font License 1.1。完整许可证副本见 `public/fonts/`：
+  `LICENSE-Archivo.txt`、`LICENSE-IBM-Plex-Sans.txt`、`LICENSE-IBM-Plex-Mono.txt`。
+- 中文不回退到 Web 字体，使用系统字体（PingFang SC / Microsoft YaHei /
+  Noto Sans CJK SC）；本项目不打包 CJK 字库。
 
 ## 7. npm 依赖
 
