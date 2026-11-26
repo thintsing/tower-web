@@ -776,7 +776,7 @@ export function DiagnosisPanel({
               <details className="diag-noise">
                 <summary>提示 {infoRelevant.length} 条（默认折叠，按原因合并）</summary>
                 <ul className="diag-issues">
-                  {infoGroups.map(({ code, items }) => (
+                  {infoGroups.map(({ code, items }) => items.length === 1 ? (
                     <IssueCard
                       key={code}
                       item={items[0]}
@@ -784,10 +784,27 @@ export function DiagnosisPanel({
                       onLocate={onLocate}
                       onGo={onGo}
                     />
+                  ) : (
+                    <li key={code} className="diag-group">
+                      <details>
+                        <summary>{items[0].issue.message}（同原因 {items.length} 条）</summary>
+                        <ul className="diag-issues">
+                          {items.map((item) => (
+                            <IssueCard
+                              key={item.issue.id}
+                              item={item}
+                              onApplyFix={performFix}
+                              onLocate={onLocate}
+                              onGo={onGo}
+                            />
+                          ))}
+                        </ul>
+                      </details>
+                    </li>
                   ))}
                 </ul>
                 {infoGroups.some(({ items }) => items.length > 1) && (
-                  <div className="diag-meta">同原因提示只展示第一条；修好代表条目后其余会同步消失。</div>
+                  <div className="diag-meta">同原因提示已合并为一组，展开可分别处理每一条。</div>
                 )}
               </details>
             )}

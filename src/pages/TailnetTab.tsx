@@ -231,7 +231,10 @@ function TailnetEditorDialog({
         </div>
         <div className="local-note">
           <i aria-hidden="true" />
-          Auth Key 只存本机，会写入配置（预览打码）。修改或删除后请回导出页同步订阅。
+          {serverMode
+            ? 'Auth Key 会随工作区保存到服务端，并同步到其他已授权设备；'
+            : 'Auth Key 只存本机；'}
+          会写入配置（预览打码）。修改或删除后请回导出页同步订阅。
         </div>
         {rows && <div className="hint">其他内网：{rows}。每份各写一条策略。</div>}
         {error && <div className="form-error" role="alert">{error}</div>}

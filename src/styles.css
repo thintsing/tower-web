@@ -688,7 +688,7 @@ dialog.freeze-dialog { width: min(560px, 94vw); }
 }
 .settings-toc a:hover,
 .settings-toc a:focus-visible {
-  color: var(--fg);
+  color: var(--text);
   border-color: var(--accent);
 }
 .settings-section-anchor { scroll-margin-top: 16px; }
@@ -4706,6 +4706,14 @@ body.no-scroll { overflow: hidden; }
 }
 .diag-noise > summary:hover { color: var(--text); }
 .diag-noise > ul { margin-top: 10px; }
+.diag-group > details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.diag-group > details > summary:hover { color: var(--text); }
+.diag-group > details > ul { margin-top: 8px; }
 
 .diag-cleanup {
   display: flex;

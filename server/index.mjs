@@ -1976,57 +1976,103 @@ function validatedDoHURL(value) {
   return endpoint
 }
 
-/** DoH 服务器本身也要过网络守卫；本机 / 已放行请求保持原行为。 */
-async function assertDoHEndpointAllowed(endpoint, lookupContext) {
+/**
+ * DoH 服务器本身也要过网络守卫，并返回固定后的连接目标：
+ * 实际请求只连刚校验过的地址，避免 DNS 在两次解析之间换到私网。
+ */
+async function resolveDoHEndpoint(endpoint, lookupContext) {
   const hostname = endpoint.hostname.replace(/^\[|\]$/g, '')
+  let addresses
   if (isIP(hostname)) {
     assertResolvedAddressAllowed(hostname, lookupContext)
-    return
+    addresses = [{ address: hostname, family: isIP(hostname) }]
+  } else {
+    addresses = await lookup(hostname, { all: true, verbatim: true })
+    if (addresses.length === 0) throw new Error('DoH 地址无法解析')
+    for (const item of addresses) {
+      assertResolvedAddressAllowed(item.address, lookupContext)
+    }
+    addresses.sort((a, b) => a.family - b.family)
   }
-  const addresses = await lookup(hostname, { all: true, verbatim: true })
-  if (addresses.length === 0) throw new Error('DoH 地址无法解析')
-  for (const item of addresses) {
-    assertResolvedAddressAllowed(item.address, lookupContext)
+  return {
+    url: endpoint,
+    hostname,
+    port: Number(endpoint.port) || 443,
+    hostHeader: endpoint.host,
+    addresses,
   }
 }
 
-/** DoH 正常只返回很小的 JSON；流式读取并拒绝超限正文。 */
-async function readLimitedText(response, limit) {
-  const declared = Number(response.headers.get('content-length') ?? '')
-  if (Number.isFinite(declared) && declared > limit) throw new Error('DoH 响应过大')
-  if (!response.body) {
-    const text = await response.text()
-    if (Buffer.byteLength(text) > limit) throw new Error('DoH 响应过大')
-    return text
-  }
-  const reader = response.body.getReader()
-  const chunks = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > limit) {
-      await reader.cancel().catch(() => {})
-      throw new Error('DoH 响应过大')
-    }
-    chunks.push(Buffer.from(value))
-  }
-  return Buffer.concat(chunks).toString('utf8')
+/** 单个 DoH 请求：只连已校验地址，SNI / Host 仍用原域名。 */
+function requestDoHOnce(query, endpoint, target) {
+  return new Promise((resolve, reject) => {
+    const request = httpsRequest({
+      protocol: 'https:',
+      hostname: target.address,
+      port: endpoint.port,
+      path: `${query.pathname}${query.search}`,
+      method: 'GET',
+      agent: false,
+      servername: isIP(endpoint.hostname) ? undefined : endpoint.hostname,
+      headers: {
+        host: endpoint.hostHeader,
+        accept: 'application/dns-json',
+        'accept-encoding': 'identity',
+      },
+      signal: AbortSignal.timeout(8000),
+    }, (response) => {
+      const status = response.statusCode ?? 0
+      if (status < 200 || status >= 300) {
+        response.resume()
+        reject(new Error(`DoH 返回 HTTP ${status}`))
+        return
+      }
+      const declared = Number(response.headers['content-length'] ?? '')
+      if (Number.isFinite(declared) && declared > 512 * 1024) {
+        response.destroy()
+        reject(new Error('DoH 响应过大'))
+        return
+      }
+      const chunks = []
+      let size = 0
+      response.on('data', (chunk) => {
+        size += chunk.length
+        if (size > 512 * 1024) {
+          response.destroy()
+          reject(new Error('DoH 响应过大'))
+          return
+        }
+        chunks.push(chunk)
+      })
+      response.on('end', () => {
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        } catch {
+          reject(new Error('DoH 响应不是 JSON'))
+        }
+      })
+      response.on('error', reject)
+    })
+    request.on('error', reject)
+    request.end()
+  })
 }
 
 /** RFC 8484 的 JSON 接口（Cloudflare / NextDNS 等公共 DoH 均支持）。 */
 async function resolveViaDoH(hostname, endpoint) {
-  const query = new URL(endpoint.href)
+  const query = new URL(endpoint.url.href)
   query.searchParams.set('name', hostname)
-  const response = await fetch(query, {
-    headers: { accept: 'application/dns-json' },
-    // 公共 DoH 不需要重定向；跟随会让已校验的目标跳到未校验地址。
-    redirect: 'error',
-    signal: AbortSignal.timeout(8000),
-  })
-  if (!response.ok) throw new Error(`DoH 返回 HTTP ${response.status}`)
-  const payload = JSON.parse(await readLimitedText(response, 512 * 1024))
+  let payload
+  let lastError
+  for (const target of endpoint.addresses) {
+    try {
+      payload = await requestDoHOnce(query, endpoint, target)
+      break
+    } catch (error) {
+      lastError = error
+    }
+  }
+  if (!payload) throw lastError ?? new Error('DoH 地址无法解析')
   if (payload?.Status !== undefined && payload.Status !== 0) {
     throw new Error(`DoH 解析失败（Status ${payload.Status}）`)
   }
@@ -2242,9 +2288,10 @@ async function handleFetch(url, options, res, lookupContext = { localRequest: fa
   } catch (error) {
     return json(res, 400, { error: error.message })
   }
+  let dohTarget
   if (dohEndpoint) {
     try {
-      await assertDoHEndpointAllowed(dohEndpoint, lookupContext)
+      dohTarget = await resolveDoHEndpoint(dohEndpoint, lookupContext)
     } catch (error) {
       return json(res, 400, {
         error: `DoH 地址被拦截：${error?.message ?? '目标地址不被允许'}`,
@@ -2257,7 +2304,7 @@ async function handleFetch(url, options, res, lookupContext = { localRequest: fa
   // 有 DoH 时用 http(s).request + 自定义 lookup（Node 的 fetch 不暴露 DNS）；
   // 没有 DoH 也走同一条路径，这样重定向策略、逐跳守卫和体积上限只有一份实现。
   try {
-    upstream = await fetchWithDoH(target, userAgent, dohEndpoint, headersOnly, assertAllowedTarget, lookupContext)
+    upstream = await fetchWithDoH(target, userAgent, dohTarget, headersOnly, assertAllowedTarget, lookupContext)
   } catch (error) {
     return json(res, 502, { error: `订阅服务器无法访问：${error?.message ?? '网络错误'}` })
   }
@@ -2347,7 +2394,10 @@ async function probeOnce(host, port, timeout, signal) {
 
 /** 域名探测先解析并过守卫；返回实际连接地址，避免解析前后换目标。 */
 async function probeTargetAddress(host, lookupContext) {
-  if (isIP(host)) return host
+  if (isIP(host)) {
+    assertResolvedAddressAllowed(host, lookupContext)
+    return host
+  }
   const addresses = await lookup(host, { all: true, verbatim: true })
   if (addresses.length === 0) throw new Error('ENOTFOUND')
   for (const item of addresses) {
@@ -2367,23 +2417,17 @@ async function handleProbe(url, res, lookupContext = { localRequest: false, allo
   if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
     return json(res, 400, { ok: false, error: 'host/port 无效' })
   }
-  const allowPrivate = allowPrivateNetworkFor(lookupContext.localRequest, lookupContext.allowPrivate)
-  // 字面 IP 的私网探测入口层拦截；域名同样要解析后校验，否则
-  // 局域网调用者可以用指向内网的域名绕过检查。
-  if (isIP(host) && isPrivateAddress(host) && !allowPrivate) {
-    return json(res, 400, { ok: false, error: PRIVATE_BLOCKED_MESSAGE })
-  }
   let target = host
-  if (!allowPrivate) {
-    try {
-      target = await probeTargetAddress(host, lookupContext)
-    } catch (error) {
-      const message = String(error?.message ?? '')
-      if (message === PRIVATE_BLOCKED_MESSAGE || message === BLOCKED_TARGET_MESSAGE) {
-        return json(res, 400, { ok: false, error: message })
-      }
-      return json(res, 200, { ok: false, error: error?.code ?? 'ENOTFOUND', attempts: 0 })
+  try {
+    // 字面 IP 也要过高危守卫（链路本地 / 云元数据即使放行私网也不能探测）；
+    // 域名则固定使用刚校验过的地址，避免二次解析换目标。
+    target = await probeTargetAddress(host, lookupContext)
+  } catch (error) {
+    const message = String(error?.message ?? '')
+    if (message === PRIVATE_BLOCKED_MESSAGE || message === BLOCKED_TARGET_MESSAGE) {
+      return json(res, 400, { ok: false, error: message })
     }
+    return json(res, 200, { ok: false, error: error?.code ?? 'ENOTFOUND', attempts: 0 })
   }
   try {
     if (mode === 'icmp') {

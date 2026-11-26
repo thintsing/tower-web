@@ -240,6 +240,12 @@ async function main(): Promise<void> {
         assert.equal(res.status, 400)
         assert.match(await res.text(), /私网|回环/)
       })
+      await check('局域网请求：/api/probe 链路本地地址始终拦截', async () => {
+        const lan = LAN_CANDIDATES[0]
+        const res = await fetch(`${lan}/api/probe?host=169.254.169.254&port=80&key=${encodeURIComponent(token)}`)
+        assert.equal(res.status, 400)
+        assert.match(await res.text(), /链路本地|云元数据|组播|保留/)
+      })
       await check('局域网请求：自定义 DoH 指向私网默认拦截', async () => {
         const lan = LAN_CANDIDATES[0]
         const target = encodeURIComponent('http://example.com/sub')
@@ -269,11 +275,19 @@ async function main(): Promise<void> {
         // 已通过私网检查，失败在连接阶段（502），而不是被入口拦下（400）。
         const allowed = await fetch(`${lan}/api/fetch?url=${target}&key=${encodeURIComponent(token)}`)
         assert.equal(allowed.status, 502)
+        const allowedProbe = await fetch(`${lan}/api/probe?host=localhost&port=1&key=${encodeURIComponent(token)}`)
+        assert.equal(allowedProbe.status, 200)
+        // 放行普通私网后，链路本地 / 云元数据仍然绝对拦截。
+        const linkLocal = await fetch(`${lan}/api/probe?host=169.254.169.254&port=80&key=${encodeURIComponent(token)}`)
+        assert.equal(linkLocal.status, 400)
+        assert.match(await linkLocal.text(), /链路本地|云元数据|组播|保留/)
         const disabled = await save(false)
         assert.equal(disabled.allowPrivateNetworkFetch, false)
         const blocked = await fetch(`${lan}/api/fetch?url=${target}&key=${encodeURIComponent(token)}`)
         assert.equal(blocked.status, 400)
         assert.match(await blocked.text(), /私网|回环/)
+        const blockedProbe = await fetch(`${lan}/api/probe?host=localhost&port=1&key=${encodeURIComponent(token)}`)
+        assert.equal(blockedProbe.status, 400)
       })
     }
 

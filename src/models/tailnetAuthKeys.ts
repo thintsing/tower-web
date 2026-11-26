@@ -1,6 +1,7 @@
 // Auth keys live outside the persisted snapshot, mirroring the iOS Keychain
 // layout: the connections can be inspected and edited, while the credential
-// stays in one local storage record. Nothing here is uploaded or synced.
+// stays in one local storage record. 本地模式下不上传；服务器模式由
+// workspaceSync 随工作区同步到服务端和已授权设备。
 
 const STORAGE_KEY = 'tower-web-tailnet-auth-keys'
 
