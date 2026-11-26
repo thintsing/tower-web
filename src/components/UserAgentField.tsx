@@ -1,6 +1,6 @@
 // 订阅的 User-Agent 选择。机场常按 UA 决定是否返回套餐用量
 // （subscription-userinfo），所以给常用 UA 一个下拉，避免用户手写。
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 const PRESETS = [
   { value: '', label: '默认（clash-verge/v2.4.2）' },
@@ -21,12 +21,15 @@ export function UserAgentField({
   const preset = PRESETS.find((item) => item.value === value.trim())
   const [custom, setCustom] = useState(!preset && value.trim() !== '')
   const mode = custom ? '__custom__' : (preset?.value ?? '')
+  const presetId = useId()
+  const customId = useId()
 
   return (
     <>
       <div className="field">
-        <label>User-Agent（影响机场是否下发套餐用量）</label>
+        <label htmlFor={presetId}>User-Agent（影响机场是否下发套餐用量）</label>
         <select
+          id={presetId}
           className="field"
           disabled={disabled}
           value={mode}
@@ -42,8 +45,9 @@ export function UserAgentField({
       </div>
       {custom && (
         <div className="field">
-          <label>自定义 User-Agent</label>
+          <label htmlFor={customId}>自定义 User-Agent</label>
           <input
+            id={customId}
             type="text"
             className="field"
             disabled={disabled}

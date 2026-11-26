@@ -183,6 +183,9 @@ export function DiagnosisPanel({
     ? rankLintIssues(lintState.issues, result, scheme)
     : []
   const { relevant, others } = splitRanked(ranked)
+  // 阻断 / 警告之外，单独标出可以直接点按钮修的条数，避免和纯提示混在一起。
+  const fixableCount = ranked.filter((item) =>
+    buildFixActions(item.issue).some((action) => action.safe)).length
   const cleanup = useMemo(
     () => (scheme && result
       ? analyzeDuplicateCleanup(scheme, {
@@ -559,7 +562,13 @@ export function DiagnosisPanel({
               <span className="diag-step badge">03 风险</span>
               <h3 id="diag-risk-title">和这次判定相关的检查项</h3>
               <span className="diag-meta">
-                {lintState.summary.error} error · {lintState.summary.warn} warn · {lintState.summary.info} info
+                {lintState.summary.error > 0
+                  ? `${lintState.summary.error} 个阻断项${lintState.summary.warn > 0 ? ` · ${lintState.summary.warn} 个警告` : ''}`
+                  : lintState.summary.warn > 0
+                    ? `${lintState.summary.warn} 个警告`
+                    : '无阻断项或警告'}
+                {lintState.summary.info > 0 ? ` · ${lintState.summary.info} 条提示已折叠` : ''}
+                {fixableCount > 0 ? ` · ${fixableCount} 项可一键修复` : ''}
               </span>
             </div>
             {cleanup && cleanup.total + cleanup.shadowedCount > 0 && (

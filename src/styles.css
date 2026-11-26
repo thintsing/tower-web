@@ -3720,6 +3720,13 @@ dialog h3 { font-family: var(--font-display); font-size: 20px; font-weight: 600;
   .tailnet-illustration .tn-label { font-size: 16px; }
   .tailnet-illustration .tn-caption { font-size: 14px; }
   .health-actions .btn { flex-basis: 100%; }
+  /* 四列指标在 390px 会被挤成两行标签，窄屏改成 2×2；只有三项时最后一项占满整行。 */
+  .stat-strip { display: grid; grid-template-columns: 1fr 1fr; }
+  .stat-cell { padding: 12px 14px; }
+  .stat-cell + .stat-cell { border-left: 0; padding-left: 14px; }
+  .stat-cell:nth-child(even) { border-left: 1px solid var(--rule); }
+  .stat-cell:nth-child(n + 3) { border-top: 1px solid var(--rule); }
+  .stat-cell:nth-child(3):last-child { grid-column: 1 / -1; border-left: 0; }
 }
 
 @media (max-width: 860px) {

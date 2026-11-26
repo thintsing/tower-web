@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, lazy, Suspense, memo, useCallback, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, lazy, Suspense, memo, useCallback, Component, type ReactNode, type SyntheticEvent } from 'react'
 import { CLIENTS, PROXY_KIND_TITLES, subscriptionUsageSummary, type ProxyNode, type SubscriptionSource } from './models/types'
 import { allRegions, regionForName, regionForNode } from './models/region'
 import type { TabKey } from './models/navigation'
@@ -6,7 +6,6 @@ import { enabledNodes, isSourceEnabled, nodeExactKey, useStore } from './store'
 import { BUILTIN_SCHEMES } from './rules/scheme'
 import { runBuiltinUpdateCheckOnOpen } from './rules/upstreamOnOpen'
 import { ruleSetRefreshFailure, ruleSetRefreshSuccess } from './rules/ruleSetRefresh'
-import { fetchRuleSet, inferRuleSetBehavior } from './rules/ruleSets'
 import type { ManualNodeImportResult } from './manualNodes'
 import { MAX_BATCH_SUBSCRIPTIONS, splitSubscriptionURLs, subscriptionLabel } from './batchSubscriptions'
 import { nodeTransportCapability } from './generator/nodeCapabilities'
@@ -51,6 +50,40 @@ const ExportTab = lazy(() => import('./pages/ExportTab').then((mod) => ({ defaul
 const TailnetTab = lazy(() => import('./pages/TailnetTab').then((mod) => ({ default: mod.TailnetTab })))
 const SubscriptionSettings = lazy(() =>
   import('./components/SubscriptionSettingsDialog').then((mod) => ({ default: mod.SubscriptionSettings })))
+
+/** 懒加载页面失败时的兜底：可重试，也可直接刷新拿最新构建。 */
+class LazyPageBoundary extends Component<
+  { children: ReactNode; resetKey: string },
+  { error: Error | null; retryKey: number }
+> {
+  state: { error: Error | null; retryKey: number } = { error: null, retryKey: 0 }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+
+  componentDidUpdate(previous: { resetKey: string }) {
+    if (previous.resetKey !== this.props.resetKey && this.state.error) {
+      this.setState({ error: null })
+    }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="card" role="alert">
+          <h3>页面加载失败</h3>
+          <p className="hint">可能是网络中断，或页面刚刚更新导致旧资源失效。刷新页面通常可以恢复。</p>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" onClick={() => window.location.reload()}>刷新页面</button>
+            <button className="btn ghost" onClick={() => this.setState((state) => ({ error: null, retryKey: state.retryKey + 1 }))}>重试</button>
+          </div>
+        </div>
+      )
+    }
+    return <div key={this.state.retryKey}>{this.props.children}</div>
+  }
+}
 
 /** 示例工作区的「恢复示例数据」：只清演示命名空间，再按种子数据重新载入。 */
 function restoreDemoWorkspace(): void {
@@ -524,8 +557,9 @@ function AddSourceDialog({
         {mode === 'url' ? (
           <>
             <div className="field">
-              <label>名称（可选）</label>
+              <label htmlFor="sub-name-url">名称（可选）</label>
               <input
+                id="sub-name-url"
                 type="text"
                 className="field"
                 disabled={busy}
@@ -535,8 +569,9 @@ function AddSourceDialog({
               />
             </div>
             <div className="field">
-              <label>订阅 URL（每行一条）</label>
+              <label htmlFor="sub-url">订阅 URL（每行一条）</label>
               <textarea
+                id="sub-url"
                 className="field"
                 rows={4}
                 disabled={busy}
@@ -567,8 +602,9 @@ function AddSourceDialog({
               <summary>高级请求设置（可选）</summary>
               <UserAgentField value={userAgent} onChange={setUserAgent} disabled={busy} />
               <div className="field">
-                <label>DNS-over-HTTPS 地址</label>
+                <label htmlFor="sub-doh">DNS-over-HTTPS 地址</label>
                 <input
+                  id="sub-doh"
                   type="url"
                   className="field"
                   disabled={busy}
@@ -587,23 +623,23 @@ function AddSourceDialog({
         ) : mode === 'uri' ? (
           <>
             <div className="field">
-              <label>名称（可选）</label>
-              <input type="text" className="field" disabled={busy} placeholder="单节点" value={name} onChange={(e) => setName(e.target.value)} />
+              <label htmlFor="sub-name-uri">名称（可选）</label>
+              <input id="sub-name-uri" type="text" className="field" disabled={busy} placeholder="单节点" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="field">
-              <label>节点 URI（ss://, vless://, vmess://, trojan://, hysteria2://, tuic://, wireguard:// …）</label>
-              <input type="text" className="field" disabled={busy} placeholder="ss://YWVzLTI1Ni1nY206…#我的节点" value={text} onChange={(e) => setText(e.target.value)} style={{ fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 12 }} />
+              <label htmlFor="sub-uri">节点 URI（ss://, vless://, vmess://, trojan://, hysteria2://, tuic://, wireguard:// …）</label>
+              <input id="sub-uri" type="text" className="field" disabled={busy} placeholder="ss://YWVzLTI1Ni1nY206…#我的节点" value={text} onChange={(e) => setText(e.target.value)} style={{ fontFamily: '"IBM Plex Mono", ui-monospace, monospace', fontSize: 12 }} />
             </div>
           </>
         ) : (
           <>
             <div className="field">
-              <label>名称（可选）</label>
-              <input type="text" className="field" disabled={busy} value={name} onChange={(e) => setName(e.target.value)} />
+              <label htmlFor="sub-name-text">名称（可选）</label>
+              <input id="sub-name-text" type="text" className="field" disabled={busy} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="field">
-              <label>Base64 / URI 列表 / Clash YAML</label>
-              <textarea className="field" disabled={busy} value={text} onChange={(e) => setText(e.target.value)} />
+              <label htmlFor="sub-text">Base64 / URI 列表 / Clash YAML</label>
+              <textarea id="sub-text" className="field" disabled={busy} value={text} onChange={(e) => setText(e.target.value)} />
             </div>
           </>
         )}
@@ -957,8 +993,9 @@ function EditSourceDialog({
         }}
       >
         <div className="field">
-          <label>名称</label>
+          <label htmlFor="sub-edit-name">名称</label>
           <input
+            id="sub-edit-name"
             type="text"
             className="field"
             value={name}
@@ -970,8 +1007,9 @@ function EditSourceDialog({
         {source.url ? (
           <>
             <div className="field">
-              <label>订阅 URL</label>
+              <label htmlFor="sub-edit-url">订阅 URL</label>
               <input
+                id="sub-edit-url"
                 type="url"
                 className="field"
                 value={url}
@@ -989,8 +1027,9 @@ function EditSourceDialog({
               </div>
               <UserAgentField value={userAgent} onChange={setUserAgent} />
               <div className="field">
-                <label>DNS-over-HTTPS 地址</label>
+                <label htmlFor="sub-edit-doh">DNS-over-HTTPS 地址</label>
                 <input
+                  id="sub-edit-doh"
                   type="url"
                   className="field"
                   placeholder="https://…/dns-query"
@@ -2706,7 +2745,7 @@ export function App() {
     exportedAt,
   })
   const flowCurrent: FlowStepKey = tab === 'sub' ? 'import' : tab === 'rules' ? 'scheme' : tab === 'check' ? 'check' : 'export'
-  const showFlow = tab !== 'tailnet'
+  const showFlow = tab !== 'tailnet' && tab !== 'settings'
 
   const goFlowStep = (key: FlowStepKey) => {
     if (key === 'import') switchTab('sub')
@@ -2808,6 +2847,9 @@ export function App() {
       if (!sets.length) return
       void Promise.all(sets.map(async (set) => {
         try {
+          // 动态导入：ruleSets 只在刷新时用到，不再和 scheme.ts 的按需解析
+          // 同时被静态/动态引用，避免整块被折叠进首屏。
+          const { fetchRuleSet, inferRuleSetBehavior } = await import('./rules/ruleSets')
           const parsed = await fetchRuleSet(set.sourceURL!)
           const current = useStore.getState().localRuleSets.find((item) => item.id === set.id)
           if (!current) return
@@ -3004,25 +3046,27 @@ export function App() {
         </div>
         <div className="sheet">
           {showFlow && <FlowRail steps={flowSteps} current={flowCurrent} onGo={goFlowStep} />}
-          <Suspense fallback={<div className="hint" style={{ padding: 16 }}>页面加载中…</div>}>
-            {tab === 'sub' && <SubscriptionTab onGo={switchTab} />}
-            {tab === 'rules' && (
-              <RulesTab
-                onGo={switchTab}
-                locateIssue={pendingLocate}
-                onLocateConsumed={() => setPendingLocate(null)}
-              />
-            )}
-            {tab === 'check' && (
-              <CheckTab
-                onGo={switchTab}
-                onLocate={(issue) => { setPendingLocate(issue); switchTab('rules') }}
-              />
-            )}
-            {tab === 'export' && <ExportTab onGo={switchTab} />}
-            {tab === 'tailnet' && <TailnetTab />}
-            {tab === 'settings' && <SubscriptionSettings open variant="page" />}
-          </Suspense>
+          <LazyPageBoundary resetKey={tab}>
+            <Suspense fallback={<div className="hint" style={{ padding: 16 }}>页面加载中…</div>}>
+              {tab === 'sub' && <SubscriptionTab onGo={switchTab} />}
+              {tab === 'rules' && (
+                <RulesTab
+                  onGo={switchTab}
+                  locateIssue={pendingLocate}
+                  onLocateConsumed={() => setPendingLocate(null)}
+                />
+              )}
+              {tab === 'check' && (
+                <CheckTab
+                  onGo={switchTab}
+                  onLocate={(issue) => { setPendingLocate(issue); switchTab('rules') }}
+                />
+              )}
+              {tab === 'export' && <ExportTab onGo={switchTab} />}
+              {tab === 'tailnet' && <TailnetTab />}
+              {tab === 'settings' && <SubscriptionSettings open variant="page" />}
+            </Suspense>
+          </LazyPageBoundary>
         </div>
       </main>
     </div>

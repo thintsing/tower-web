@@ -152,11 +152,11 @@ export function buildFlow(input: FlowInput): FlowStep[] {
     checkAction = input.enabledNodeCount === 0 ? '去导入' : undefined
   } else if (input.lintErrors > 0) {
     checkStatus = 'blocked'
-    checkDetail = `${input.lintErrors} 个错误待处理${input.lintWarnings > 0 ? ` · ${input.lintWarnings} 个提醒` : ''}`
+    checkDetail = `${input.lintErrors} 个错误待处理${input.lintWarnings > 0 ? ` · ${input.lintWarnings} 个警告` : ''}`
     checkAction = '查看并修复'
   } else {
     checkStatus = 'done'
-    checkDetail = input.lintWarnings > 0 ? `无阻断项 · ${input.lintWarnings} 个提醒可忽略` : '无阻断项'
+    checkDetail = input.lintWarnings > 0 ? `无阻断项 · ${input.lintWarnings} 个警告可忽略` : '无阻断项'
     checkAction = '再查一条流量'
   }
 

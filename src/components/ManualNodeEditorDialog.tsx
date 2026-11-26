@@ -1,5 +1,5 @@
 // 手动新建 / 编辑自有节点。字段由协议决定，保存前统一走 buildManualNode 校验。
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { cloneElement, useEffect, useId, useRef, useState, type ReactElement } from 'react'
 import type { ProxyKind, ProxyNode } from '../models/types'
 import { PROXY_KIND_TITLES } from '../models/types'
 import { useStore } from '../store'
@@ -14,11 +14,12 @@ import {
   type ManualNodeDraft,
 } from '../manualNodeForm'
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactElement<{ id?: string }> }) {
+  const id = useId()
   return (
     <div className="field">
-      <label>{label}</label>
-      {children}
+      <label htmlFor={id}>{label}</label>
+      {cloneElement(children, { id })}
       {hint && <div className="hint">{hint}</div>}
     </div>
   )
