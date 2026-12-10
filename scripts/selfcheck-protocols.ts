@@ -1,8 +1,9 @@
 // 自检：TrustTunnel / SSH / MASQUE / WireGuard / AnyTLS 的解析与跨客户端降级。
 // 用法：npm run selfcheck:protocols
 import assert from 'node:assert/strict'
-import type { ProxyNode, RuleScheme } from '../src/models/types'
+import { CLIENTS, type ProxyNode, type RuleScheme } from '../src/models/types'
 import { parse } from '../src/parser'
+import { generateConfig } from '../src/generator'
 import { encodeBase64String, decodeBase64String } from '../src/parser/util'
 import { clashSkippedCount, generateClashYAML } from '../src/generator/clashYaml'
 import { generateEgern } from '../src/generator/egern'
@@ -729,6 +730,97 @@ function main(): void {
     const mihomo = generateClashYAML([vlessEncrypted], scheme, { target: 'clash-verge' })
     assert.ok(mihomo.includes('encryption: "mlkem768x25519plus"'))
     assert.equal(generateSingBox([vlessEncrypted], scheme, { target: 'sing-box' }).skipped, 1)
+  })
+
+  check('SNI 去掉 http(s) 协议头，导出同样规范化', () => {
+    const parsed = parse(`
+proxies:
+  - name: URL SNI
+    type: vless
+    server: sni.example.com
+    port: 443
+    uuid: 11111111-1111-1111-1111-111111111111
+    tls: true
+    servername: "http://front.example.com/path"
+  - name: Plain SNI
+    type: vless
+    server: sni2.example.com
+    port: 443
+    uuid: 22222222-2222-2222-2222-222222222222
+    tls: true
+    servername: front.example.com
+`)
+    assert.equal(parsed.rejectedLineCount, 0)
+    assert.equal(parsed.nodes.length, 2)
+    assert.equal(parsed.nodes[0].sni, 'front.example.com')
+    assert.equal(parsed.nodes[1].sni, 'front.example.com')
+
+    // 旧快照或服务端工作区里残留的协议头，在导出入口也要还原。
+    const stale: ProxyNode = {
+      id: 'stale-sni',
+      kind: 'vless',
+      name: 'Stale SNI',
+      server: 'sni.example.com',
+      port: 443,
+      uuid: '33333333-3333-3333-3333-333333333333',
+      tls: true,
+      sni: 'https://front.example.com',
+      skipCertificateVerification: false,
+      rawURI: '',
+    }
+    const client = CLIENTS.find((item) => item.target === 'clash-verge')!
+    const exported = generateConfig(client, [stale], scheme, { contentMode: 'nodes' }).text
+    assert.ok(exported.includes('servername: "front.example.com"'))
+    assert.ok(!exported.includes('https://front'))
+  })
+
+  check('VLESS ML-KEM：自动写 support-x25519mlkem768', () => {
+    const mlkem: ProxyNode = {
+      id: 'mlkem-node',
+      kind: 'vless',
+      name: 'ML-KEM',
+      server: 'mlkem.example.com',
+      port: 443,
+      uuid: '11111111-1111-1111-1111-111111111111',
+      tls: true,
+      sni: 'front.example.com',
+      realityPublicKey: 'pubkey',
+      vlessEncryption: 'mlkem768x25519plus.native.0rtt',
+      skipCertificateVerification: false,
+      rawURI: '',
+    }
+    const mihomo = generateClashYAML([mlkem], scheme, { target: 'clash-verge' })
+    assert.ok(mihomo.includes('support-x25519mlkem768: true'))
+
+    const flagged: ProxyNode = {
+      ...mlkem,
+      id: 'mlkem-flagged',
+      vlessEncryption: undefined,
+      realitySupportsX25519MLKEM768: true,
+    }
+    assert.ok(generateClashYAML([flagged], scheme, { target: 'clash-verge' }).includes('support-x25519mlkem768: true'))
+    // Stash / Karing 用自己的内核，不写 mihomo 专属字段。
+    assert.ok(!generateClashYAML([flagged], scheme, { target: 'clash' }).includes('support-x25519mlkem768'))
+    assert.ok(!generateClashYAML([flagged], scheme, { target: 'karing' }).includes('support-x25519mlkem768'))
+    const disabled: ProxyNode = { ...flagged, id: 'mlkem-disabled', realitySupportsX25519MLKEM768: false }
+    assert.ok(!generateClashYAML([disabled], scheme, { target: 'clash-verge' }).includes('support-x25519mlkem768'))
+
+    const parsed = parse(`
+proxies:
+  - name: ML-KEM parsed
+    type: vless
+    server: mlkem.example.com
+    port: 443
+    uuid: 11111111-1111-1111-1111-111111111111
+    tls: true
+    servername: front.example.com
+    reality-opts:
+      public-key: pubkey
+      short-id: abcd
+      support-x25519mlkem768: true
+`)
+    assert.equal(parsed.rejectedLineCount, 0)
+    assert.equal(parsed.nodes[0].realitySupportsX25519MLKEM768, true)
   })
 
   check('Stash 证书 pin 字段与原生 SS TLS', () => {

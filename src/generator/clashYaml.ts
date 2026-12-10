@@ -166,6 +166,14 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
     lines.push('    reality-opts:')
     lines.push(`      public-key: ${yaml(node.realityPublicKey)}`)
     if (node.realityShortID) lines.push(`      short-id: ${yaml(node.realityShortID)}`)
+    // Xray 的 mlkem768x25519plus 加密要求 REALITY 携带 ML-KEM 份额，
+    // 但分享链接没有对应字段；mihomo 目标自动补上。Karing 用自己的内核，不在其中。
+    const mlkem = node.realitySupportsX25519MLKEM768 === true
+      || (node.kind === 'vless'
+        && (node.vlessEncryption ?? '').toLowerCase().startsWith('mlkem768x25519plus.'))
+    if (mlkem && mihomoTarget(target)) {
+      lines.push('      support-x25519mlkem768: true')
+    }
     // mihomo defaults the fingerprint when REALITY is on but absent.
     lines.push(`    client-fingerprint: ${yaml(node.fingerprint ?? 'chrome')}`)
   }

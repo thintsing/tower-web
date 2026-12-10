@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react'
 import { persistTailnetAuthKeys } from './models/tailnetAuthKeys'
 import { useStore, type Store } from './store'
+import { withNormalizedSNI } from './models/types'
 import {
   describeWorkspaceIssues,
   normalizeWorkspaceData,
@@ -1070,7 +1071,7 @@ export function applyServerData(data: WorkspaceData, keepKeys: string[] = []): v
   // 服务端是这些字段的唯一事实来源；运行时测速结果按节点 id 绑定，重新拉取后清空。
   const patch = {
     sources: data.sources,
-    nodes: data.nodes,
+    nodes: data.nodes.map(withNormalizedSNI),
     customSchemes: data.customSchemes,
     localRuleSets: data.localRuleSets,
     builtinSchemeOverrides: data.builtinSchemeOverrides,

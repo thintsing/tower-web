@@ -3,7 +3,7 @@
 // parseClashYAML semantics (field names, plugin handling, rejections).
 import { parse as parseYAML } from 'yaml'
 import type { MASQUEOptions, ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
-import { isValidTrustTunnelAuthKey } from '../models/types'
+import { isValidTrustTunnelAuthKey, normalizedSNI } from '../models/types'
 import { boolString, mbps, nextNodeID, normalizedHost, normalizedName, normalizedTransport, snellModeIsDefault } from './util'
 
 const CLASH_KINDS: Record<string, ProxyKind> = {
@@ -212,7 +212,9 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
     pluginMux,
     shadowTLS,
     tls,
-    sni: str(d['servername']) ?? str(d['sni']) ?? (mappedServer && tls ? server : undefined),
+    sni: normalizedSNI(
+      str(d['servername']) ?? str(d['sni']) ?? (mappedServer && tls ? server : undefined),
+    ),
     hostHeader:
       sip003Plugin === 'v2ray-plugin'
         ? obfsHost ?? mappedHostDefault
@@ -229,6 +231,9 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
       : undefined,
     realityShortID: hasRealityOptions
       ? scalarish(str(realityOpts?.['short-id']) ?? str(realityOpts?.['sid']))
+      : undefined,
+    realitySupportsX25519MLKEM768: hasRealityOptions
+      ? boolOrUndefined(realityOpts?.['support-x25519mlkem768'])
       : undefined,
     certificateFingerprint:
       str(d['server-cert-fingerprint']) ?? str(d['tls-fingerprint']) ?? str(d['fingerprint']),

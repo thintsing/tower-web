@@ -4,7 +4,7 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { AppState, BuiltinSchemeOverrideRef, BuiltinSchemeSnapshot, BuiltinSchemeSnapshotContent, ClientTarget, ExportContentMode, LatencyTestMethod, LatencyTestMode, LocalRuleSet, NodeNameFilterSettings, ProxyKind, ProxyNode, RuleScheme, RuleSetExclusionTable, SubscriptionRequestOptions, SubscriptionSource, SubscriptionUsage, TailnetConnection } from './models/types'
-import { usageFieldsFrom } from './models/types'
+import { usageFieldsFrom, withNormalizedSNI } from './models/types'
 import { isBuiltinSchemeSnapshotValid, writeBuiltinSchemeSnapshot } from './rules/schemeSnapshots'
 import { addRuleSetExclusion as addExclusion, normalizeRuleSetExclusions, orphanRuleSetIDs, removeOrphanRuleSetExclusions, removeRuleSetExclusion as removeExclusion } from './rules/ruleSetExclusions'
 import { loadTailnetAuthKeys, persistTailnetAuthKeys, pruneTailnetAuthKeys } from './models/tailnetAuthKeys'
@@ -495,7 +495,7 @@ function carriedOverExclusions(
 export function persistedSnapshot(s: Store): PersistedData {
   return {
     sources: s.sources,
-    nodes: s.nodes,
+    nodes: s.nodes.map(withNormalizedSNI),
     selectedSchemeID: s.selectedSchemeID,
     policySelections: s.policySelections,
     customSchemes: s.customSchemes,
@@ -1254,7 +1254,7 @@ export const useStore = create<Store>()(
         set((s) => {
           const existing = s.nodes.find((item) => item.id === node.id && item.isManual)
           const saved: ProxyNode = {
-            ...node,
+            ...withNormalizedSNI(node),
             sourceID: undefined,
             isManual: true,
             isEnabled: existing ? existing.isEnabled !== false : node.isEnabled !== false,
@@ -1298,6 +1298,7 @@ export const useStore = create<Store>()(
           : BUILTIN_SCHEMES[0].id
         set((s) => ({
           ...data,
+          nodes: data.nodes.map(withNormalizedSNI),
           selectedSchemeID,
           // 备份不含测速结果与瞬时错误；恢复后从头开始，避免旧 ID 的结果串到新节点。
           loadingSourceIDs: [],
@@ -1342,9 +1343,14 @@ export const useStore = create<Store>()(
         // 示例模式首次进入（演示命名空间还没有节点）时注入虚构节点与测速结果；
         // 之后的编辑仍保存在演示命名空间里，不会影响真实工作区。
         const seedDemo = DEMO_MODE && !(Array.isArray(data?.nodes) && data.nodes.length > 0)
+        // 旧 localStorage 里可能还留着 `sni=http://…`，加载时统一还原成 host。
+        const persistedNodes = Array.isArray(data?.nodes)
+          ? data.nodes.map(withNormalizedSNI)
+          : undefined
         return {
           ...current,
           ...(data ?? {}),
+          ...(persistedNodes ? { nodes: persistedNodes } : {}),
           ...builtin,
           ...(seedDemo ? demoSeedState() : {}),
           // 归一化丢掉的坏快照 / 悬空指针必须可见，不能静默回落。

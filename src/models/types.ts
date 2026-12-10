@@ -123,6 +123,11 @@ export interface ProxyNode {
   alpn?: string
   realityPublicKey?: string
   realityShortID?: string
+  /**
+   * mihomo REALITY `support-x25519mlkem768`；Xray 的 mlkem768x25519plus
+   * 加密节点即使没有该字段，导出时也会自动补上。
+   */
+  realitySupportsX25519MLKEM768?: boolean
   certificateFingerprint?: string
   /** uTLS ClientHello fingerprint name (chrome, safari, ...). */
   fingerprint?: string
@@ -171,6 +176,33 @@ export interface ProxyNode {
   isManual?: boolean
   /** 自有节点是否进入导出；未设置按启用处理，兼容旧数据。 */
   isEnabled?: boolean
+}
+
+/**
+ * 有些分享链接生成器会把 REALITY 目标写成 `sni=http://example.com`。
+ * Surge 会去掉协议头，mihomo 却会拼出 `https://http:%2F%2F…` 永远连不上，
+ * TLS 客户端也会把协议头放进 ClientHello。只有 http(s) URL 取 host，
+ * 其它值原样保留。
+ */
+export function normalizedSNI(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim()
+  if (!/^https?:\/\//i.test(trimmed)) return value
+  try {
+    const host = new URL(trimmed).hostname
+    if (host) {
+      return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+    }
+  } catch {
+    // URL 解析失败时保留原值，不猜用户的意图。
+  }
+  return value
+}
+
+/** 规范化 SNI；用于旧快照 / 服务端工作区加载后的统一清洗。 */
+export function withNormalizedSNI(node: ProxyNode): ProxyNode {
+  const sni = normalizedSNI(node.sni)
+  return sni === node.sni ? node : { ...node, sni }
 }
 
 export interface SubscriptionUsage {

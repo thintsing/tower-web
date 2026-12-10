@@ -1,6 +1,6 @@
 // Export dispatch: pick the generator for a client target.
 import type { ClientInfo, ClientTarget, ExportContentMode, ProxyNode, RuleScheme, RuleSetExclusionTable } from '../models/types'
-import { subFormatFor, type SubFormat } from '../models/types'
+import { subFormatFor, withNormalizedSNI, type SubFormat } from '../models/types'
 import { generateBase64Subscription } from './base64Sub'
 import { clashSkippedCount, generateClashYAML } from './clashYaml'
 import { generateEgern } from './egern'
@@ -97,10 +97,17 @@ export function describeSubscriptionFormatFailures(failures: SubscriptionFormatF
 }
 
 export function generateSubscriptionFormatsDetailed(
-  nodes: ProxyNode[],
+  sourceNodes: ProxyNode[],
   scheme: RuleScheme,
   options: SubscriptionFormatOptions = {},
 ): SubscriptionFormatsResult {
+  // 旧快照里的 `sni=http://…` 必须在所有导出载体里统一还原成 host。
+  // 放在 build 内部按需生成：坏节点只让当前载体失败，不拖垮其余载体。
+  let normalizedNodes: ProxyNode[] | undefined
+  const nodeList = (): ProxyNode[] => {
+    normalizedNodes ??= sourceNodes.map(withNormalizedSNI)
+    return normalizedNodes
+  }
   const formats: SubscriptionFormats = {
     yaml: '',
     surge: '',
@@ -176,21 +183,21 @@ export function generateSubscriptionFormatsDetailed(
   const surgeMode = forOutput('surge').contentMode ?? 'full'
   const jsonMode = forOutput('json').contentMode ?? 'full'
   build('yaml', () => applyTailnetsForFormat(
-    generateClashYAML(nodes, forFormat('yaml'), forOutput('yaml')),
+    generateClashYAML(nodeList(), forFormat('yaml'), forOutput('yaml')),
     'yaml', yamlMode, options.tailnets ?? [],
   ))
   build('surge', () => applyTailnetsForFormat(
-    generateSurge(nodes, forFormat('surge'), forOutput('surge')).text,
+    generateSurge(nodeList(), forFormat('surge'), forOutput('surge')).text,
     'surge', surgeMode, options.tailnets ?? [],
   ))
-  build('loon', () => generateLoon(nodes, forFormat('loon'), forOutput('loon')).text)
-  build('quanx', () => generateQuanX(nodes, forFormat('quanx'), forOutput('quanx')).text)
+  build('loon', () => generateLoon(nodeList(), forFormat('loon'), forOutput('loon')).text)
+  build('quanx', () => generateQuanX(nodeList(), forFormat('quanx'), forOutput('quanx')).text)
   build('json', () => applyTailnetsForFormat(
-    generateSingBox(nodes, forFormat('json'), forOutput('json')).text,
+    generateSingBox(nodeList(), forFormat('json'), forOutput('json')).text,
     'json', jsonMode, options.tailnets ?? [],
   ))
-  build('base64', () => generateBase64Subscription(nodes, forOutput('base64')).text)
-  build('egern', () => generateEgern(nodes, forFormat('egern'), forOutput('egern')).text)
+  build('base64', () => generateBase64Subscription(nodeList(), forOutput('base64')).text)
+  build('egern', () => generateEgern(nodeList(), forFormat('egern'), forOutput('egern')).text)
   return { formats, failures }
 }
 
@@ -206,10 +213,12 @@ export function generateSubscriptionFormats(
 /** 按客户端声明的 subFormat 生成完整配置文本，供下载 / 预览 / 一键导入复用。 */
 export function generateConfig(
   client: ClientInfo,
-  nodes: ProxyNode[],
+  sourceNodes: ProxyNode[],
   scheme: RuleScheme,
   options: OutputOptions = {},
 ): GeneratedConfig {
+  // 下载 / 预览 / 一键导入也走同一层 SNI 规范化。
+  const nodes = sourceNodes.map(withNormalizedSNI)
   const format: SubFormat = subFormatFor(client)
   const contentMode = options.contentMode ?? (client.contentMode === 'nodes' ? 'nodes' : 'full')
   const providerOnlyCount = (scheme.ruleSets ?? []).filter((set) => set.providerOnly && !set.inlined).length

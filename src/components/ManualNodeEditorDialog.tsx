@@ -468,6 +468,10 @@ export function ManualNodeEditorDialog({
                 <Field label="REALITY Short ID（可选）">
                   <input className="input" value={draft.realityShortID} onChange={(event) => patch({ realityShortID: event.target.value })} />
                 </Field>
+                <label className="manual-check">
+                  <input type="checkbox" checked={draft.realityMLKEM} onChange={(event) => patch({ realityMLKEM: event.target.checked })} />
+                  REALITY 支持 X25519MLKEM768
+                </label>
               </>
             )}
           </div>

@@ -3,6 +3,7 @@
 // sections → Clash YAML → line-by-line URIs, with STATUS= lines, notice
 // detection and dedupe.
 import type { ProxyNode, SubscriptionUsage } from '../models/types'
+import { withNormalizedSNI } from '../models/types'
 import { regionForNode } from '../models/region'
 import { parseClashYAML } from './clash'
 import { parseSingBoxConfig } from './singbox'
@@ -322,7 +323,7 @@ function finish(
   status?: SubscriptionUsage,
   reason?: string,
 ): ParsedContent {
-  const marked = deduplicated(rawNodes.map(markingSubscriptionMetadata))
+  const marked = deduplicated(rawNodes.map((node) => markingSubscriptionMetadata(withNormalizedSNI(node))))
   const notices = marked.filter((n) => n.isSubscriptionMetadata).map((n) => n.name)
   const noticeStatus = notices.map(parseStatusLine).find((s) => s)
   return {

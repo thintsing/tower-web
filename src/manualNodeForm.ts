@@ -26,6 +26,8 @@ export interface ManualNodeDraft {
   vlessEncryption: string
   realityPublicKey: string
   realityShortID: string
+  /** REALITY 服务器要求 X25519MLKEM768；仅 mihomo 目标写出。 */
+  realityMLKEM: boolean
   skipCertificateVerification: boolean
   alterID: string
   protocolName: string
@@ -121,6 +123,7 @@ export function emptyManualDraft(kind: ProxyKind = 'ss'): ManualNodeDraft {
     vlessEncryption: '',
     realityPublicKey: '',
     realityShortID: '',
+    realityMLKEM: false,
     skipCertificateVerification: false,
     alterID: '',
     protocolName: '',
@@ -202,6 +205,7 @@ export function manualDraftFromNode(node: ProxyNode): ManualNodeDraft {
     vlessEncryption: node.vlessEncryption ?? '',
     realityPublicKey: node.realityPublicKey ?? '',
     realityShortID: node.realityShortID ?? '',
+    realityMLKEM: node.realitySupportsX25519MLKEM768 === true,
     skipCertificateVerification: node.skipCertificateVerification,
     alterID: node.alterID !== undefined ? String(node.alterID) : '',
     protocolName: node.protocolName ?? '',
@@ -450,6 +454,7 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
     alpn,
     realityPublicKey: kind === 'vless' ? realityPublicKey : undefined,
     realityShortID: kind === 'vless' ? realityShortID : undefined,
+    realitySupportsX25519MLKEM768: kind === 'vless' && draft.realityMLKEM ? true : undefined,
     fingerprint: kind === 'vless' || kind === 'vmess' ? fingerprint : undefined,
     certificateFingerprint: optional(draft.certificateFingerprint),
     flow: kind === 'vless' ? flow : undefined,
