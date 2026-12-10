@@ -715,6 +715,111 @@ function main(): void {
     assert.equal(v1.nodes[0].shadowTLS?.version, 1)
   })
 
+  check('Clash Snell + ShadowTLS：plugin 与 obfs-opts 两种写法', () => {
+    const pluginNode = parse(`
+proxies:
+  - name: Snell Plugin
+    type: snell
+    server: snell.example.com
+    port: 443
+    psk: psk-0123456789ab
+    version: 4
+    plugin: shadow-tls
+    plugin-opts:
+      host: front.example.com
+      password: outer-pass
+      version: 3
+`)
+    assert.equal(pluginNode.rejectedLineCount, 0)
+    const node = pluginNode.nodes[0]
+    assert.equal(node.kind, 'snell')
+    assert.equal(node.plugin, 'shadow-tls')
+    assert.deepEqual(node.shadowTLS, {
+      version: 3,
+      host: 'front.example.com',
+      password: 'outer-pass',
+      skipCertificateVerification: false,
+    })
+
+    const obfsNode = parse(`
+proxies:
+  - name: Snell Obfs Opts
+    type: snell
+    server: snell.example.com
+    port: 443
+    psk: psk-0123456789ab
+    version: 4
+    obfs-opts:
+      mode: shadow-tls
+      host: front.example.com
+      password: outer-pass
+      version: 3
+`)
+    assert.equal(obfsNode.rejectedLineCount, 0)
+    assert.equal(obfsNode.nodes[0].plugin, 'shadow-tls')
+    assert.equal(obfsNode.nodes[0].obfs, undefined)
+    assert.equal(obfsNode.nodes[0].shadowTLS?.host, 'front.example.com')
+
+    const surge = generateSurge([node], scheme)
+    assert.equal(surge.skipped, 0)
+    assert.ok(surge.text.includes('shadow-tls-password=outer-pass'))
+
+    const simpleObfs = parse(`
+proxies:
+  - name: Snell HTTP
+    type: snell
+    server: snell.example.com
+    port: 443
+    psk: psk-0123456789ab
+    version: 4
+    obfs-opts:
+      mode: http
+      host: obfs.example.com
+`)
+    assert.equal(simpleObfs.rejectedLineCount, 0)
+    assert.equal(simpleObfs.nodes[0].obfs, 'http')
+    assert.equal(simpleObfs.nodes[0].obfsParam, 'obfs.example.com')
+    assert.equal(simpleObfs.nodes[0].shadowTLS, undefined)
+
+    const unknownMode = parse(`
+proxies:
+  - name: Snell Unknown
+    type: snell
+    server: snell.example.com
+    port: 443
+    psk: psk-0123456789ab
+    version: 4
+    obfs-opts:
+      mode: grpc
+`)
+    assert.equal(unknownMode.nodes.length, 0)
+    const unknownPlugin = parse(`
+proxies:
+  - name: Snell Plugin Unknown
+    type: snell
+    server: snell.example.com
+    port: 443
+    psk: psk-0123456789ab
+    version: 4
+    plugin: v2ray-plugin
+`)
+    assert.equal(unknownPlugin.nodes.length, 0)
+    const missingPassword = parse(`
+proxies:
+  - name: Snell No Password
+    type: snell
+    server: snell.example.com
+    port: 443
+    psk: psk-0123456789ab
+    version: 4
+    plugin: shadow-tls
+    plugin-opts:
+      host: front.example.com
+      version: 3
+`)
+    assert.equal(missingPassword.nodes.length, 0)
+  })
+
   check('v2ray-plugin：不支持的目标跳过，支持的写出插件', () => {
     for (const result of [
       generateSurge([V2RAY_PLUGIN], scheme),

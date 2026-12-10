@@ -98,18 +98,36 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
   let obfsHost = str(d['obfs-param']) ?? str(d['obfs-password']) ?? str(d['obfs_password'])
 
   if (kind === 'snell') {
-    const options = subRecord(d, 'obfs-opts')
-    const mode = str(options?.['mode'])
-    if (mode) {
-      obfsMode = mode
-      obfsHost = str(options?.['host'])
+    const plugin = str(d['plugin'])?.toLowerCase()
+    if (plugin) {
+      // Sub-Store / Stash 用与 SS 相同的 `plugin: shadow-tls` 表达 Snell 包装；
+      // 未知插件必须拒绝，不能导入成连不上的普通 Snell。
+      if (plugin !== 'shadow-tls') return undefined
+      const parsed = shadowTLSOptionsFrom(optionRecord(d, 'plugin-opts'))
+      if (!parsed) return undefined
+      sip003Plugin = 'shadow-tls'
+      shadowTLS = parsed
+    } else {
+      const options = optionRecord(d, 'obfs-opts')
+      const mode = str(options['mode'])?.toLowerCase()
+      if (mode === 'shadow-tls') {
+        // mihomo / Sub-Store 也会把它写成 obfs-opts；密码和版本在同一个对象里。
+        const parsed = shadowTLSOptionsFrom(options)
+        if (!parsed) return undefined
+        sip003Plugin = 'shadow-tls'
+        shadowTLS = parsed
+      } else if (mode) {
+        if (mode !== 'http' && mode !== 'tls') return undefined
+        obfsMode = mode
+        obfsHost = str(options['host'])
+      }
     }
   }
 
   if (kind === 'ss') {
     const plugin = str(d['plugin'])?.toLowerCase()
     if (plugin) {
-      const options = subRecord(d, 'plugin-opts') ?? {}
+      const options = optionRecord(d, 'plugin-opts')
       if (plugin === 'shadow-tls') {
         if (boolString(str(d['udp-over-tcp']))) return undefined
         const version = Number(str(options['version']))
@@ -248,7 +266,7 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
     version: intOrUndefined(str(d['version'])),
     congestionControl: str(d['congestion-controller']) ?? str(d['congestion_control']),
     udpRelayMode: str(d['udp-relay-mode']),
-    udpRelayEnabled: kind === 'ss' || kind === 'trusttunnel' || kind === 'masque'
+    udpRelayEnabled: kind === 'ss' || kind === 'trusttunnel' || kind === 'masque' || shadowTLS != null
       ? boolOrUndefined(d['udp'])
       : undefined,
     portHopping: str(d['ports']) ?? str(d['mport']) ?? str(d['server-ports']) ?? str(d['port-hopping']),
@@ -363,6 +381,31 @@ function subRecord(d: Record<string, unknown>, key: string): Record<string, unkn
     return value as Record<string, unknown>
   }
   return undefined
+}
+
+/** `plugin-opts` / `obfs-opts` 既可能是嵌套对象，也可能写成 `plugin-opts.host: …`。 */
+function optionRecord(d: Record<string, unknown>, key: string): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(subRecord(d, key) ?? {}) }
+  const prefix = `${key}.`
+  for (const [name, value] of Object.entries(d)) {
+    if (name.startsWith(prefix)) out[name.slice(prefix.length)] = value
+  }
+  return out
+}
+
+/** ShadowTLS plugin-opts：版本 1–3；v2 起必须有密码。 */
+function shadowTLSOptionsFrom(options: Record<string, unknown>): ShadowTLSOptions | undefined {
+  const version = Number(str(options['version']))
+  const host = str(options['host'])
+  const password = str(options['password']) ?? ''
+  if (!host || !Number.isInteger(version) || version < 1 || version > 3) return undefined
+  if (version !== 1 && !password) return undefined
+  return {
+    version,
+    host,
+    password,
+    skipCertificateVerification: boolString(str(options['skip-cert-verify'])),
+  }
 }
 
 /** mihomo 的 path / host 可能写成标量，也可能是单元素数组。 */
