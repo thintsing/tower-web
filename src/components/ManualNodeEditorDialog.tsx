@@ -323,7 +323,7 @@ export function ManualNodeEditorDialog({
               </Field>
             )}
             {kind === 'trusttunnel' && (
-              <Field label="随机认证密钥（可选）" hint="服务器的 rules.toml 设置了 client_random_auth_key 时填写。只有 Surge 测试版能导出，其他客户端会跳过此节点。">
+              <Field label="随机认证密钥（可选）" hint="服务器的 rules.toml 设置了 client_random_auth_key 时填写。Surge / Surge Mac 可直接导出，其他客户端会跳过此节点。">
                 <input className="input mono" value={draft.trustTunnelAuthKey} onChange={(event) => patch({ trustTunnelAuthKey: event.target.value })} />
               </Field>
             )}
