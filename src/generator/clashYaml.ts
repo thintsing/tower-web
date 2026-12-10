@@ -171,7 +171,7 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
     const mlkem = node.realitySupportsX25519MLKEM768 === true
       || (node.kind === 'vless'
         && (node.vlessEncryption ?? '').toLowerCase().startsWith('mlkem768x25519plus.'))
-    if (mlkem && mihomoTarget(target)) {
+    if (mlkem && (mihomoTarget(target) || target === 'pharos')) {
       lines.push('      support-x25519mlkem768: true')
     }
     // mihomo defaults the fingerprint when REALITY is on but absent.
@@ -395,7 +395,7 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
       // mihomo / Shadowrocket 把 MASQUE 的 QUIC 写作 network: quic。
       lines.push(`    network: ${yaml(network === 'h3' ? 'quic' : network)}`)
       if (node.sni) lines.push(`    sni: ${yaml(node.sni)}`)
-      const defaultRemoteDNS = ['clash-apple', 'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'clash-mi']
+      const defaultRemoteDNS = ['clash-apple', 'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'clash-mi', 'pharos']
         .includes(target ?? '')
       const remoteDNS = options.remoteDNSResolve ?? (defaultRemoteDNS ? true : undefined)
       if (remoteDNS !== undefined) lines.push(`    remote-dns-resolve: ${remoteDNS}`)
@@ -472,7 +472,7 @@ function clashSupported(node: ProxyNode, target?: ClientTarget): boolean {
   if (node.kind === 'masque') {
     // 密钥模式只给 mihomo 系和 Shadowrocket；Stash / Karing / 通用 YAML 不写。
     return masqueSupported(node) && target !== undefined
-      && ['clash-apple', 'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'clash-mi', 'shadowrocket']
+      && ['clash-apple', 'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'clash-mi', 'pharos', 'shadowrocket']
         .includes(target)
   }
   if (node.kind === 'wireguard') return !!(node.wireGuardPrivateKey && node.wireGuardPublicKey)
@@ -487,8 +487,10 @@ function clashSupported(node: ProxyNode, target?: ClientTarget): boolean {
     if (target === 'karing') return false
     if (target === 'clash' && !node.trustTunnel?.quic) return false
   }
-  // Karing 的客户端指南没有 Snell，写入会得到无法加载的配置。
-  if (node.kind === 'snell' && target === 'karing') return false
+  // Karing / Pharos 的客户端文档没有 Snell，写入会得到无法加载的配置。
+  if (node.kind === 'snell' && (target === 'karing' || target === 'pharos')) return false
+  // Pharos 的 XHTTP 走自己的 xray 插件，不接受 mihomo 的 network: xhttp。
+  if (target === 'pharos' && node.transport === 'xhttp') return false
   return true
 }
 

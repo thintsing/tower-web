@@ -69,6 +69,8 @@ export function shadowsocksCipherSupported(node: ProxyNode, target?: ClientTarge
 /** Stash v1–3、mihomo v1–5（Clash App v1–6）、sing-box 4/5，且 v6 不带 obfs。 */
 export function snellVersionSupported(node: ProxyNode, target?: ClientTarget): boolean {
   if (node.kind !== 'snell') return true
+  // Pharos Pro 没有宣布 Snell 支持，写入会得到无法加载的配置。
+  if (target === 'pharos') return false
   const version = node.version ?? (target === 'clash' ? 1 : 4)
   const obfs = (node.obfs ?? '').trim().toLowerCase()
   // Snell v6 不支持 obfs（Surge 手册），带混淆的 v6 节点导出后连不上。

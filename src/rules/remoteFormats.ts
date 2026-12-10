@@ -16,7 +16,7 @@ export const REMOTE_RULE_SET_FORMATS: Record<SubFormat, RuleSetFormat[]> = {
 /** 读取 MRS provider 的 mihomo 系目标；Karing / Shadowrocket 不读 MRS。 */
 const MRS_TARGETS: ClientTarget[] = [
   'clash', 'clash-apple', 'clash-verge', 'clashmac',
-  'flclash', 'mihomo-party', 'clash-mi',
+  'flclash', 'mihomo-party', 'clash-mi', 'pharos',
 ]
 
 const CLASH_YAML_TARGETS: ClientTarget[] = [

@@ -75,7 +75,7 @@ const egern = new Set([
 
 const MIHOMO_TARGETS: ClientTarget[] = [
   'clash-apple', 'clash-verge', 'clashmac', 'flclash',
-  'mihomo-party', 'clash-mi', 'karing',
+  'mihomo-party', 'clash-mi', 'karing', 'pharos',
 ]
 
 function ruleSetFor(target?: ClientTarget): Set<string> | undefined {
@@ -436,17 +436,18 @@ export function nativeGroupOptions(
 
 const FALLBACK_TARGETS: ClientTarget[] = [
   'surge', 'surge-mac', 'quanx', 'clash', 'clash-mi', 'clash-apple',
-  'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'loon',
+  'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'pharos', 'loon',
   'egern', 'shadowrocket',
 ]
 
 const LOAD_BALANCE_TARGETS: ClientTarget[] = [
   'surge', 'surge-mac', 'quanx', 'clash', 'clash-mi', 'clash-apple',
-  'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'loon', 'egern',
+  'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'pharos', 'loon', 'egern',
 ]
 
 const RELAY_TARGETS: ClientTarget[] = [
   'clash-apple', 'clash-verge', 'clashmac', 'flclash', 'mihomo-party',
+  'pharos',
 ]
 
 /**

@@ -1608,6 +1608,7 @@ const SUB_TARGET_FORMAT = {
   'clash-mi': 'yaml',
   clashmi: 'yaml',
   karing: 'yaml',
+  pharos: 'yaml',
   'clash-verge': 'yaml',
   clashverge: 'yaml',
   clashmac: 'yaml',
@@ -1654,6 +1655,7 @@ const SUB_TARGET_CANONICAL = {
   'clash-mi': 'clash-mi',
   clashmi: 'clash-mi',
   karing: 'karing',
+  pharos: 'pharos',
   shadowrocket: 'shadowrocket',
   'shadow-rocket': 'shadowrocket',
   v2box: 'v2box',
@@ -1721,6 +1723,7 @@ function nodesOnlyContent(value) {
 function subTargetFromUserAgent(userAgent) {
   const agent = String(userAgent ?? '').toLowerCase()
   if (!agent) return null
+  if (agent.includes('pharos')) return 'pharos'
   if (agent.includes('shadowrocket')) return 'shadowrocket'
   if (agent.includes('quantumult') || agent.includes('quanx')) return 'quanx'
   if (agent.includes('hiddify')) return 'hiddify'
@@ -2914,7 +2917,7 @@ const server = createServer(async (req, res) => {
         req.headers['user-agent'],
       )
       if (!fmt) {
-        return send(res, 400, '无法识别客户端。请在链接中使用 target=clash、surge、surfboard、loon、quanx、shadowrocket、sing-box、hiddify、egern 或 v2ray。', {
+        return send(res, 400, '无法识别客户端。请在链接中使用 target=clash、surge、surfboard、loon、quanx、shadowrocket、karing、pharos、sing-box、hiddify、egern 或 v2ray。', {
           'content-type': 'text/plain; charset=utf-8',
         })
       }

@@ -693,6 +693,7 @@ export type ClientTarget =
   | 'mihomo-party'
   | 'clash-mi'
   | 'karing'
+  | 'pharos'
   | 'shadowrocket'
   | 'loon'
   | 'quanx'
@@ -869,6 +870,15 @@ export const CLIENTS: ClientInfo[] = [
     icon: 'karing.jpg', color: '#5367F7',
     contentMode: 'full', format: 'yaml',
     importScheme: karingImportScheme,
+  },
+  {
+    target: 'pharos',
+    name: 'Pharos Pro',
+    subtitle: 'Clash.Meta YAML',
+    icon: 'pharos.jpg', color: '#3A7BE8',
+    contentMode: 'full', format: 'yaml',
+    // Pharos Pro 1.8.8 起支持 pharos://install-config?url= 导入整份配置。
+    importScheme: (url) => `pharos://install-config?url=${enc(url)}`,
   },
   // —— Surge 系 ——
   {

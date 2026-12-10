@@ -1,7 +1,7 @@
 // 自检：TrustTunnel / SSH / MASQUE / WireGuard / AnyTLS 的解析与跨客户端降级。
 // 用法：npm run selfcheck:protocols
 import assert from 'node:assert/strict'
-import { CLIENTS, type ProxyNode, type RuleScheme } from '../src/models/types'
+import { CLIENTS, subFormatFor, type ProxyNode, type RuleScheme } from '../src/models/types'
 import { parse } from '../src/parser'
 import { generateConfig } from '../src/generator'
 import { encodeBase64String, decodeBase64String } from '../src/parser/util'
@@ -967,6 +967,48 @@ proxies:
 `)
     assert.equal(parsed.rejectedLineCount, 0)
     assert.equal(parsed.nodes[0].realitySupportsX25519MLKEM768, true)
+  })
+
+  check('Pharos Pro：Clash.Meta 目标过滤未宣布的能力', () => {
+    const pharos = CLIENTS.find((client) => client.target === 'pharos')
+    assert.ok(pharos)
+    assert.equal(subFormatFor(pharos), 'yaml')
+    assert.ok(pharos.importScheme?.('http://127.0.0.1:1/t.yaml', 'tower')
+      ?.startsWith('pharos://install-config?url='))
+    // Snell 从未被 Pharos 提及，跳过。
+    assert.equal(clashSkippedCount([SNELL], 'pharos'), 1)
+
+    const xhttp: ProxyNode = {
+      ...SS_TLS,
+      id: 'pharos-xhttp',
+      kind: 'vless',
+      uuid: '11111111-1111-1111-1111-111111111111',
+      transport: 'xhttp',
+      transportMode: 'auto',
+    }
+    assert.equal(clashSkippedCount([xhttp], 'pharos'), 1)
+    const ws: ProxyNode = { ...xhttp, id: 'pharos-ws', transport: 'ws', path: '/ws' }
+    assert.equal(clashSkippedCount([ws], 'pharos'), 0)
+    const written = generateClashYAML([ws], scheme, { target: 'pharos' })
+    assert.ok(written.includes('type: vless'))
+    assert.ok(written.includes('network: "ws"'))
+
+    const encrypted: ProxyNode = {
+      ...ws,
+      id: 'pharos-enc',
+      vlessEncryption: 'mlkem768x25519plus.native.0rtt',
+      realityPublicKey: 'pubkey',
+    }
+    assert.equal(clashSkippedCount([encrypted], 'pharos'), 1)
+    // 手动开关的 REALITY ML-KEM 字段属于 mihomo 写法，Pharos 同样保留。
+    const flagged: ProxyNode = {
+      ...ws,
+      id: 'pharos-mlkem',
+      realityPublicKey: 'pubkey',
+      realitySupportsX25519MLKEM768: true,
+    }
+    assert.ok(generateClashYAML([flagged], scheme, { target: 'pharos' })
+      .includes('support-x25519mlkem768: true'))
   })
 
   check('Stash 证书 pin 字段与原生 SS TLS', () => {

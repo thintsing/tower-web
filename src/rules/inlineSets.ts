@@ -16,7 +16,7 @@ const INLINE_TYPES = new Set([
 
 const MIHOMO_TARGETS: ClientTarget[] = [
   'clash-apple', 'clash-verge', 'clashmac', 'flclash',
-  'mihomo-party', 'clash-mi',
+  'mihomo-party', 'clash-mi', 'pharos',
 ]
 
 /** 支持目标客户端内联规则集的载体。 */

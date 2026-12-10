@@ -1078,6 +1078,34 @@ export function ExportTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
           hostedBaseURL,
         }).text
       }
+      // Pharos Pro 与通用 mihomo YAML 同格式，但会跳过 Snell / XHTTP /
+      // VLESS Encryption；发布时给它一份自己的目标变体。
+      const pharos = CLIENTS.find((client) => client.target === 'pharos')
+      if (pharos) {
+        const prepared = prepareSchemeForExport(scheme, policySelections, {
+          preferRuleSets,
+          format: 'yaml',
+          target: 'pharos',
+          ruleSetExclusions,
+          hostedBaseURL,
+        })
+        const mode = effectiveContentMode(pharos, exportContentModes, exportContentMode)
+        targets.pharos = generateConfig(pharos, usable, prepared, {
+          contentMode: mode,
+          nameForNode,
+          remoteSubscriptions,
+          tailnets: [],
+          hostedBaseURL,
+        }).text
+        const nodeText = generateConfig(pharos, usable, scheme, {
+          contentMode: 'nodes',
+          nameForNode,
+          remoteSubscriptions: [],
+          tailnets: [],
+          hostedBaseURL,
+        }).text
+        if (nodeText.trim()) nodeTargets.pharos = nodeText
+      }
       if (activeTailnets.length > 0) {
         for (const targetKey of TAILNET_TARGET_VARIANTS) {
           const client = CLIENTS.find((item) => item.target === targetKey)
