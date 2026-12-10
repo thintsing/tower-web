@@ -7,6 +7,7 @@ import {
   emptyManualDraft,
   manualDraftFromNode,
 } from '../src/manualNodeForm'
+import type { ProxyNode } from '../src/models/types'
 
 let failures = 0
 
@@ -183,6 +184,55 @@ function main(): void {
     assert.equal(node.masque?.network, 'quic')
     assert.equal(node.username, undefined)
     assert.equal(node.password, undefined)
+  })
+
+  check('编辑 ShadowTLS 包装节点时保留包装层', () => {
+    const wrapped: ProxyNode = {
+      id: 'manual-shadowtls',
+      kind: 'ss',
+      name: 'Wrapped SS',
+      server: 'stls.example.com',
+      port: 443,
+      cipher: 'aes-256-gcm',
+      password: 'inner-pass',
+      plugin: 'shadow-tls',
+      shadowTLS: { version: 3, host: 'front.example.com', password: 'outer-pass' },
+      tls: false,
+      skipCertificateVerification: false,
+      fingerprint: 'chrome',
+      udpRelayEnabled: true,
+      rawURI: '',
+      isManual: true,
+    }
+    const rebuilt = buildManualNode(manualDraftFromNode(wrapped), wrapped)
+    assert.equal(rebuilt.plugin, 'shadow-tls')
+    assert.deepEqual(rebuilt.shadowTLS, wrapped.shadowTLS)
+    assert.equal(rebuilt.udpRelayEnabled, true)
+    assert.equal(rebuilt.fingerprint, 'chrome')
+
+    const snell: ProxyNode = {
+      ...wrapped,
+      id: 'manual-snell',
+      kind: 'snell',
+      cipher: undefined,
+      password: 'snell-psk',
+      version: 4,
+      fingerprint: undefined,
+    }
+    const snellRebuilt = buildManualNode(manualDraftFromNode(snell), snell)
+    assert.equal(snellRebuilt.plugin, 'shadow-tls')
+    assert.deepEqual(snellRebuilt.shadowTLS, snell.shadowTLS)
+
+    // 切换协议时不把隐藏的包装层带到新协议。
+    const switched = buildManualNode({
+      ...applyManualKind(manualDraftFromNode(wrapped), 'vless'),
+      server: 'vless.example.com',
+      port: '443',
+      secret: '11111111-1111-1111-1111-111111111111',
+    })
+    assert.equal(switched.kind, 'vless')
+    assert.equal(switched.shadowTLS, undefined)
+    assert.equal(switched.plugin, undefined)
   })
 
   if (failures) {

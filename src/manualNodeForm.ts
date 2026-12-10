@@ -1,6 +1,6 @@
 // 自有节点手动表单：把逐协议字段转换回 ProxyNode。
 // 只负责表单数据与校验；不依赖 React，便于自检和后续复用。
-import { isValidTrustTunnelAuthKey, PROXY_KIND_TITLES, type ProxyKind, type ProxyNode } from './models/types'
+import { isValidTrustTunnelAuthKey, PROXY_KIND_TITLES, type ProxyKind, type ProxyNode, type ShadowTLSOptions } from './models/types'
 import { newID } from './util/browser'
 
 export interface ManualNodeDraft {
@@ -28,6 +28,13 @@ export interface ManualNodeDraft {
   realityShortID: string
   /** REALITY 服务器要求 X25519MLKEM768；仅 mihomo 目标写出。 */
   realityMLKEM: boolean
+  /**
+   * 表单没有 ShadowTLS 输入项；编辑 SS / Snell 包装节点时原样保留，
+   * 否则一次保存就会丢掉包装层和 UDP / fingerprint。
+   */
+  shadowTLS?: ShadowTLSOptions
+  shadowTLSUDPRelay?: boolean
+  shadowTLSFingerprint?: string
   skipCertificateVerification: boolean
   alterID: string
   protocolName: string
@@ -206,6 +213,9 @@ export function manualDraftFromNode(node: ProxyNode): ManualNodeDraft {
     realityPublicKey: node.realityPublicKey ?? '',
     realityShortID: node.realityShortID ?? '',
     realityMLKEM: node.realitySupportsX25519MLKEM768 === true,
+    shadowTLS: node.shadowTLS,
+    shadowTLSUDPRelay: node.shadowTLS ? node.udpRelayEnabled : undefined,
+    shadowTLSFingerprint: node.shadowTLS ? node.fingerprint : undefined,
     skipCertificateVerification: node.skipCertificateVerification,
     alterID: node.alterID !== undefined ? String(node.alterID) : '',
     protocolName: node.protocolName ?? '',
@@ -498,6 +508,12 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
     isEnabled: existing?.isEnabled !== false,
     countryOverride: existing?.countryOverride,
     detectedCountry: existing?.detectedCountry,
+  }
+  if (draft.shadowTLS && (kind === 'ss' || kind === 'snell')) {
+    node.plugin = 'shadow-tls'
+    node.shadowTLS = draft.shadowTLS
+    node.udpRelayEnabled = draft.shadowTLSUDPRelay
+    node.fingerprint = draft.shadowTLSFingerprint
   }
   return node
 }
