@@ -46,8 +46,8 @@
 ## 功能
 
 - **订阅与节点**：支持订阅 URL、Base64、Clash YAML、Surge / Loon / Quantumult X 配置、sing-box endpoint JSON 和单节点 URI；支持批量添加、刷新、停用、节点排除、搜索、订阅公告、已用 / 剩余流量和到期日展示。并发刷新同一订阅时以最后一次为准，同一 URL 共享请求、同一 host 排队，批量刷新会显示完成进度。
-- **协议**：Shadowsocks / SSR / VMess / VLESS / Trojan / Hysteria / Hysteria 2 / TUIC / WireGuard / AnyTLS / Snell / SOCKS5 / HTTP / SSH / TrustTunnel / MASQUE；按客户端能力自动跳过无法表达的节点。ShadowTLS、SIP003 `v2ray-plugin`、SS cipher 白名单、Snell / VLESS 版本限制和 Stash 证书 pin 都会按目标客户端校验。
-- **自有节点**：可从链接、配置文本、文件导入，也可逐协议手动新建 / 编辑；MASQUE 可导入 mihomo 密钥 CONNECT-IP、sing-box basic CONNECT-IP 与 Surge 方言，导出现在只写 mihomo 与 Surge（sing-box basic 等内核 1.15）。节点不随订阅刷新，可单独启用、停用、改名、删除和标记地区。
+- **协议**：Shadowsocks / SSR / VMess / VLESS / Trojan / Hysteria / Hysteria 2 / TUIC / WireGuard（含 AmneziaWG 握手参数） / AnyTLS / Snell / SOCKS5 / HTTP / SSH / TrustTunnel / MASQUE；按客户端能力自动跳过无法表达的节点。ShadowTLS、SIP003 `v2ray-plugin`、SS cipher 白名单、Snell 版本 / v6 `mode`、VLESS 版本限制和 Stash 证书 pin 都会按目标客户端校验。
+- **自有节点**：可从链接、配置文本、文件导入，也可逐协议手动新建 / 编辑；MASQUE 可导入 mihomo 密钥 CONNECT-IP、sing-box basic CONNECT-IP 与 Surge 方言，导出现在写 mihomo、Surge 与 Hiddify 5.5（basic 需要 sing-box 1.15，独立 sing-box MT 暂不写）；WireGuard 表单可填写 AmneziaWG 的 jc / jmin / jmax / s1–s3 / h1–h4，仅确认支持的新版 mihomo 目标会导出。节点不随订阅刷新，可单独启用、停用、改名、删除和标记地区。
 - **测速与健康**：本机 TCP / ICMP 测速；订阅页汇总正常、异常、未测节点，可重测失败节点，并在节点详情显示来源、地区、ASN 网络组织和 TLS 信息。
 - **分布地图**：按四档延迟（≤100 / ≤200 / ≤350 / >350ms）给国家着色；支持按钮 / Ctrl+滚轮缩放、放大后拖动、低倍率地区聚合圆点、地区清单、地图上的全部测速按钮，以及选中地区节点列表内的一键分享。
 - **规则方案**：内置 ACL4SSR 与 Loyalsoldier 规则集；支持粘贴、文件或 URL 导入 INI、Clash / mihomo、Surge、Egern 和 sing-box 方案，也可一键导入 Self-Configuration 预设。外部方案里的规则集引用会按实际内容判断 domain / ipcidr / classical，缺少 behavior 的 provider 不会在导出后退回 classical。策略组可新建、删除、改名、按节点名正则建组、改类型、编辑候选、调整匹配顺序；导入来源方案支持全文编辑，复制自内置方案后还可恢复初始规则。条件组（Surge `subnet` / Egern `conditional`）和同方言标量参数会原样写回，其他客户端退回默认策略；Surge 策略组的 `category` 会随方案导入导出（iOS 5.23+ / Mac 6.10+），mihomo `load-balance` 的 `strategy` / `hash-key` 会随方案保留，开启 IPv6 时 mihomo 系 DNS 段写 `dns.ipv6: true`。
@@ -60,6 +60,7 @@
 - **局域网与访问密钥**：可关闭局域网访问；也可生成管理 API 密钥，局域网页面用 `?key=` 打开一次后自动记住。订阅、一次性分享和托管规则集仍是独立凭证。
 - **服务器版（可选）**：`TOWER_MODE=server` 时订阅源、节点、规则方案 / 规则集、当前方案选择和 Tailscale（含 Auth Key）保存在服务端 `workspace.json`，任何设备打开都是同一份工作区；服务端离线时只读，多设备并发按版本号检测并提示重新载入。
 - **备份**：导出 / 恢复本机 JSON；覆盖恢复前自动保存，本机保留最近 3 份版本；支持一键重置所有本机配置。
+- **PWA 与离线**：生产构建注册 Service Worker，可安装到桌面；同源静态资源缓存、`/api/` 与订阅请求永不缓存，离线时导航回退到缓存的首页。检测到新构建会提示刷新，不会在编辑过程中自动切换。
 - **外观**：跟随系统浅色 / 深色模式，深色模式使用同一套信号轨道设计变量。
 - **本地优先（默认）**：默认 `TOWER_MODE=local`，订阅源、解析后的节点、规则方案/规则集和导出偏好只在本机浏览器处理；服务端只保存已发布配置文本和局域网设置；无账号、云同步、遥测或第三方统计。
 
@@ -71,20 +72,20 @@
 | Egern YAML | Egern（2.21+ 支持 ShadowsocksR） |
 | Surge | Surge、Surge Mac（含测试版 VLESS 档位） |
 | Loon / Quantumult X | Loon、Quantumult X |
-| sing-box JSON | sing-box、Hiddify |
+| sing-box JSON | sing-box、Hiddify 5.5+ |
 | Base64 节点订阅 | V2Box、Anywhere（AJSON 一键导入） |
 
 - sing-box 没有 SSR 出站，SSR 节点不会写入 JSON。
 - 发布订阅时，YAML / Surge / Loon / QuanX / Egern 会按各自规则白名单过滤，避免把其他客户端的规则写进去。
-- mihomo 的 ECS 需要较新内核并支持 `#代理组` DNS 后缀；sing-box 的 ECS 需要官方 1.14+，Hiddify 1.13 会跳过 ECS 提示。
+- mihomo 的 ECS 需要较新内核并支持 `#代理组` DNS 后缀；sing-box 的 ECS 需要官方 1.14+。Hiddify 目标仍按保守口径不写 ECS 提示。
 - Surge 的仅节点输出是纯 `policy-path` 列表；Quantumult X 的仅节点作为 `server_remote` 资源导入；sing-box MT 完整配置提供「规则判定 / 全局代理 / 直接连接」三种模式。
 - Loon 3.5.3+ 支持 `DOMAIN-WILDCARD`：`*.example.com` 会写成排除 apex 的逻辑规则，其他 glob 原样写出；Reality 节点的指纹映射为 Loon 的 `tls-profile`（chrome / safari-ios18）。
 - Egern 2.21+ 可导出 ShadowsocksR，仅限流加密白名单和 Egern 支持的 protocol / obfs 组合；不支持的组合仍会跳过并计数。
-- sing-box / Hiddify 暂不导出 MASQUE：`masque-client` endpoint 需要 sing-box 1.15，App Store 的 sing-box MT 仍是 1.14，写入未知 endpoint 会导致整份配置加载失败；现在跳过并计数，等 MT 跟进后开放。
-- Snell v6 的 `mode` 只接受缺省或 `default`；`unshaped` / `unsafe-raw` 节点导入时拒绝并计数，带 `obfs` 的 v6 节点在 Surge 导出时跳过（v6 不支持 obfs）。
-- TrustTunnel 的 `client-random-auth-key` 只写入 Surge 测试版（iOS 4024+ / Mac 12820+），且节点必须能发送 SNI；其他客户端会跳过该节点，避免丢掉密钥后无法连接。手动节点与 Surge / Clash 配置导入均可填写。
+- sing-box / Hiddify 的 MASQUE：Hiddify 5.5 已是 sing-box 1.15 内核，basic CONNECT-IP 会写成 `masque-client` endpoint；独立 sing-box MT 仍是 1.14，写入未知 endpoint 会导致整份配置加载失败，因此暂时跳过并计数。
+- Snell v6 的 `mode` 支持缺省 / `default`、`unshaped`、`unsafe-raw`；非默认 mode 必须是 v6，未知值导入时拒绝并计数。带 `obfs` 的 v6 节点在 Surge 导出时跳过（v6 不支持 obfs）。
+- TrustTunnel 的 `client-random-auth-key` 写入 Surge / Surge Mac 正式版，且节点必须能发送 SNI；其他客户端会跳过该节点，避免丢掉密钥后无法连接。手动节点与 Surge / Clash 配置导入均可填写。
 - 经典规则列表会按目标客户端自动转换为二进制规则集：mihomo / Stash 用 MRS（domain + ipcidr 两份引用），sing-box / Hiddify 用 SRS；无法表达的规则类型继续内联。Karing、Shadowrocket 不读 MRS，仍引用经典列表。
-- Surge 订阅按请求 UA 返回对应测试版档位：iOS 4024 / 4026 / 4027 与 Mac 12820 / 12840 / 12860 分别开放 VLESS、VLESS Encryption / XHTTP、HTTPUpgrade；正式版和未知 UA 仍拿基线（不含测试版节点），这些节点在页面上标记为「仅一键导入」。订阅链接加 `content=nodes` 时只返回节点，测试版 Surge 同样按 UA 拿到带测试版节点的 policy-path 列表。
+- Surge 订阅按请求 UA 返回对应测试版档位：iOS 4024 / 4026 / 4027 与 Mac 12820 / 12840 / 12860 分别开放 VLESS、VLESS Encryption / XHTTP、HTTPUpgrade；正式版和未知 UA 仍拿基线（不含测试版节点），这些节点在页面上标记为「仅一键导入」。订阅链接加 `content=nodes` 时只返回节点，测试版 Surge 同样按 UA 拿到带测试版节点的 policy-path 列表。TrustTunnel 的认证密钥已在正式版输出，不再触发测试版变体。
 - Anywhere 订阅在请求头 `X-Anywhere-Format: ajson/1` 时返回 AJSON：跳过证书校验的 VLESS（TLS + raw / HTTPUpgrade）、Trojan、AnyTLS 写成结构化代理，其余节点保持分享链接；无 TLS 的 WS / gRPC / XHTTP 无法保真，整体退回原 Base64 列表。
 - 订阅默认请求没有解析到节点时，会自动用 `clash.meta` 兼容 UA 重试；流量或到期信息缺失时，会按 Clash 方言补探测响应头（最多 6 次、只取响应头不下载正文，命中过的变体会记住）。
 - 闭源客户端按规则白名单和引用完整性自检，仍建议在目标客户端实际导入确认。
@@ -297,6 +298,8 @@ docker run -d --name tower-web -p 8787:8787 -v tower-data:/app/data \
 | `npm start` | 生产模式运行 `server/index.mjs` |
 | `npm run lint` | ESLint 检查（含 react-hooks 规则） |
 | `npm run typecheck:scripts` | 对 `scripts/` 与 `server/` 做类型检查（基线工具，存量错误待逐步收敛） |
+| `npm run test:e2e` | 本地 Playwright 冒烟测试（自动启动 Vite，不接入 CI） |
+| `npm run test:e2e:install` | 首次运行前安装 Playwright Chromium |
 | `npm run selfcheck:kernels` | 用真实 sing-box / mihomo 内核校验生成的配置 |
 | `npm run selfcheck:clients` | 校验各客户端配置结构 |
 | `npm run selfcheck:dns` | 校验 DNS 投影、纯节点组与 ECS |
@@ -378,6 +381,7 @@ selfcheck:yaml        Clash YAML 结构
 - 仍不支持的节点段：Loon 的 TUIC / SSH / Snell / MASQUE / TrustTunnel / AnyTLS；Quantumult X 的 Hysteria2 / TUIC / WireGuard / Snell / SSH / AnyTLS / TrustTunnel / MASQUE（这些客户端本身没有对应节点语法）；Surge TUIC v4 的 `token` 模式；Surge / Loon WireGuard 多 peer 配置（内部模型只保存一个 peer，整节会跳过）；Quantumult X 的 `tls13` 等握手展示字段。Surge SSH 的 Keystore 私钥引用只记录密码登录，无法导入实际私钥。
 - 手动编辑 SSH 节点时表单只保留密码登录；导入时携带的私钥和口令不会回填到表单，保存后会丢失，请重新导入。
 - SSR、部分协议和部分规则类型只在支持它的客户端保留，导出页会列出跳过项。
+- AmneziaWG 的握手参数只导出到已确认支持新版 mihomo 内核的目标（Clash Verge、Clash Party、FlClash、Clash Mi、Clash、ClashMac）；Stash、Surge、sing-box、Hiddify 会跳过该节点，普通 WireGuard 不受影响。
 - Surge 测试版节点依赖请求方构建号：低于档位门槛的 Surge、或直接下载 / 复制文本时不会包含它们，页面上会提示「仅一键导入」。Anywhere AJSON 只覆盖跳过证书校验的 VLESS（TLS + raw / HTTPUpgrade）、Trojan 和 AnyTLS；无 TLS 的 WS / gRPC / XHTTP 无法保真，整份文档退回原 Base64 链接列表。
 - 规则兼容性、协议能力、Tailscale 和 DNS / ECS 的具体限制随客户端不同，导出前请查看页面提示。
 - **Loon 会丢 `no-resolve`（行为降级，不是 bug）**：托管转换的 classic 正文按 Surge 手册「每行是一条不带策略的规则声明」产出，不带参数；Loon 的 `[Remote Rule]` 行也没有 `no-resolve` 参数位。因此 `lancidr` / `cncidr` / `telegramcidr` 在 Loon 上会多一次 DNS 解析，规则本身不会丢。
