@@ -6,6 +6,7 @@ import { parsePlainRulesetText, subconverterRulesetReference } from '../src/rule
 import { parseRuleSetContent } from '../src/rules/ruleSets'
 import { validateSchemePolicy } from '../src/rules/policyValidation'
 import { generateClashYAML } from '../src/generator/clashYaml'
+import { generateLoon } from '../src/generator/loon'
 import { generateSurge } from '../src/generator/surge'
 import type { PolicyGroup, RuleScheme } from '../src/models/types'
 
@@ -102,6 +103,8 @@ encrypted-dns-server = https://doh.pub/dns-query
 tower-remote-dns-server = https://8.8.8.8/dns-query
 proxy-test-url = http://probe.example/204
 ipv6 = false
+skip-proxy = 127.0.0.1, *.local, 192.168.0.0/16, bad host, evil=1
+tun-excluded-routes = 10.0.0.0/8, fd00::/8, example.com/24, 192.168.1.0/33
 
 [Proxy Group]
 节点选择 = select, 直连节点, 自动选择
@@ -377,6 +380,16 @@ rules:
     assert.deepEqual(surge.networkSettings.remoteDNSServers, ['https://8.8.8.8/dns-query'])
     assert.equal(surge.networkSettings.ipv6Enabled, false)
     assert.equal(surge.networkSettings.proxyTestURLString, 'http://probe.example/204')
+    // 主机列表保留域名 / 通配 / CIDR；带空格或 = 的条目丢弃。
+    assert.deepEqual(surge.networkSettings.skipProxyHosts, ['127.0.0.1', '*.local', '192.168.0.0/16'])
+    // 排除路由只保留合法 IPv4/IPv6 CIDR，域名与越界前缀丢弃。
+    assert.deepEqual(surge.networkSettings.tunExcludedRoutes, ['10.0.0.0/8', 'fd00::/8'])
+    const surgeText = generateSurge([], surge, { target: 'surge' }).text
+    assert.match(surgeText, /skip-proxy = 127\.0\.0\.1, \*\.local, 192\.168\.0\.0\/16/)
+    assert.match(surgeText, /tun-excluded-routes = 10\.0\.0\.0\/8, fd00::\/8/)
+    const loonText = generateLoon([], surge, { target: 'loon' }).text
+    assert.match(loonText, /skip-proxy = 127\.0\.0\.1, \*\.local, 192\.168\.0\.0\/16/)
+    assert.match(loonText, /bypass-tun = 10\.0\.0\.0\/8, fd00::\/8/)
   })
 
   // ---------- Egern ----------

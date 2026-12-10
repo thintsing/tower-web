@@ -502,6 +502,16 @@ export interface RuleSchemeNetworkSettings {
   /** 延迟测试地址；留空使用生成器默认值。 */
   proxyTestURLString?: string
   dnsProtectionMode: RuleSchemeDNSProtectionMode
+  /**
+   * Surge / Loon / Surfboard `skip-proxy` 主机列表。只写入手册
+   * 记录该键的客户端；DNS 面板保存时原样保留。
+   */
+  skipProxyHosts?: string[]
+  /**
+   * Surge `tun-excluded-routes` / Loon `bypass-tun` 的 IPv4/IPv6 CIDR。
+   * 域名条目会在导入时丢弃，因为 Surge 只接受 CIDR。
+   */
+  tunExcludedRoutes?: string[]
 }
 
 export type RuleSchemeSource = 'url' | 'paste' | 'file' | 'copy'

@@ -16,6 +16,8 @@ import {
   isEncryptedDNSServer,
   isPlainDNSServer,
   isHTTPTestURL,
+  normalizedExcludedRoute,
+  normalizedSkipProxyHost,
 } from '../models/networkSettings'
 import { inlineRuleFromFields, parseSchemeINI, splitRuleFields } from './scheme'
 import { inferRuleSetBehavior, parseRuleSetContent } from './ruleSets'
@@ -256,12 +258,21 @@ function networkSettingsFrom(
   mode: RuleSchemeDNSProtectionMode,
   ipv6Enabled?: boolean,
   proxyTestURLString?: string,
+  skipProxyHosts: string[] = [],
+  tunExcludedRoutes: string[] = [],
 ): RuleSchemeNetworkSettings | undefined {
   const defaults = DEFAULT_NETWORK_SETTINGS
   const safePlain = uniqueStrings(plain).filter(isPlainDNSServer)
   const safeDomestic = uniqueStrings(domestic).filter(isEncryptedDNSServer)
   const safeRemote = uniqueStrings(remote).filter(isEncryptedDNSServer)
-  if (!safePlain.length && !safeDomestic.length && !safeRemote.length) return undefined
+  const safeSkipProxy = uniqueStrings(skipProxyHosts)
+    .map(normalizedSkipProxyHost)
+    .filter((value): value is string => !!value)
+  const safeRoutes = uniqueStrings(tunExcludedRoutes)
+    .map(normalizedExcludedRoute)
+    .filter((value): value is string => !!value)
+  if (!safePlain.length && !safeDomestic.length && !safeRemote.length
+    && !safeSkipProxy.length && !safeRoutes.length) return undefined
   return {
     ipv6Enabled,
     dnsServers: safePlain.length ? safePlain : [...defaults.dnsServers],
@@ -271,6 +282,8 @@ function networkSettingsFrom(
       ? proxyTestURLString
       : undefined,
     dnsProtectionMode: mode,
+    skipProxyHosts: safeSkipProxy,
+    tunExcludedRoutes: safeRoutes,
   }
 }
 
@@ -786,6 +799,8 @@ function surgeNetwork(lines: string[]): RuleSchemeNetworkSettings | undefined {
   const plain: string[] = []
   const domestic: string[] = []
   const remote: string[] = []
+  const skipProxyHosts: string[] = []
+  const tunExcludedRoutes: string[] = []
   for (const line of lines) {
     const at = line.indexOf('=')
     if (at < 0) continue
@@ -804,6 +819,13 @@ function surgeNetwork(lines: string[]): RuleSchemeNetworkSettings | undefined {
       case 'tower-remote-dns-server':
         remote.push(...value.split(',').map((item) => item.trim()).filter(Boolean))
         break
+      case 'skip-proxy':
+        skipProxyHosts.push(...value.split(',').map((item) => item.trim()).filter(Boolean))
+        break
+      case 'tun-excluded-routes':
+      case 'bypass-tun':
+        tunExcludedRoutes.push(...value.split(',').map((item) => item.trim()).filter(Boolean))
+        break
       case 'proxy-test-url':
       case 'server_check_url':
         testURL = value
@@ -815,9 +837,19 @@ function surgeNetwork(lines: string[]): RuleSchemeNetworkSettings | undefined {
         break
     }
   }
-  if (!plain.length && !domestic.length && !remote.length) return undefined
+  if (!plain.length && !domestic.length && !remote.length
+    && !skipProxyHosts.length && !tunExcludedRoutes.length) return undefined
   // Surge 没有 fake-ip 概念；导出到 Clash 时按标准保护处理。
-  return networkSettingsFrom(plain, domestic, remote, 'standard', ipv6Enabled, testURL)
+  return networkSettingsFrom(
+    plain,
+    domestic,
+    remote,
+    'standard',
+    ipv6Enabled,
+    testURL,
+    skipProxyHosts,
+    tunExcludedRoutes,
+  )
 }
 
 function parseSurge(id: string, name: string, description: string, textBody: string): RuleScheme {

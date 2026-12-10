@@ -230,6 +230,13 @@ export function generateLoon(
     'proxy-test-url = https://cp.cloudflare.com/generate_204',
     'test-interval = 300',
     'ipv6 = false',
+    // Loon 手册支持 skip-proxy / bypass-tun；只在方案明确导入时写。
+    ...(scheme.networkSettings?.skipProxyHosts?.length
+      ? [`skip-proxy = ${scheme.networkSettings.skipProxyHosts.join(', ')}`]
+      : []),
+    ...(scheme.networkSettings?.tunExcludedRoutes?.length
+      ? [`bypass-tun = ${scheme.networkSettings.tunExcludedRoutes.join(', ')}`]
+      : []),
     '',
     '[Proxy]',
     ...proxyLines,

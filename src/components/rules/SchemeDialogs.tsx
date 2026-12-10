@@ -282,7 +282,17 @@ export function NetworkSettingsDialog({
 
   const save = () => {
     try {
-      const networkSettings = validateNetworkSettingsDraft(draft)
+      // DNS 面板只编辑 DNS；导入方案自带的 skip-proxy / 排除路由不在界面上，
+      // 保存时原样保留，不能被 DNS 默认值覆盖掉。
+      const networkSettings = {
+        ...validateNetworkSettingsDraft(draft),
+        ...(scheme.networkSettings?.skipProxyHosts?.length
+          ? { skipProxyHosts: scheme.networkSettings.skipProxyHosts }
+          : {}),
+        ...(scheme.networkSettings?.tunExcludedRoutes?.length
+          ? { tunExcludedRoutes: scheme.networkSettings.tunExcludedRoutes }
+          : {}),
+      }
       onSave({ ...scheme, networkSettings })
       ref.current?.close()
     } catch (e) {

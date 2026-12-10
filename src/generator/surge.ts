@@ -383,12 +383,20 @@ export function generateSurge(
   const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`
   // 只有完整配置才有自更新意义；节点列表 / 无可发布地址时不写首行。
   const managedHeader = surgeManagedConfigHeader(options.managedConfigURL)
+  // 导入方案带 skip-proxy 时原样写出；没有则保留塔台原来的默认直连列表。
+  const skipProxy = network.skipProxyHosts?.length
+    ? network.skipProxyHosts.join(', ')
+    : '127.0.0.1, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, localhost, *.local'
 
   const out: string[] = [
     ...(managedHeader ? [managedHeader] : []),
     '[General]',
     'loglevel = notify',
-    'skip-proxy = 127.0.0.1, 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, localhost, *.local',
+    `skip-proxy = ${skipProxy}`,
+    // Surfboard 手册没有 tun-excluded-routes，只写 skip-proxy。
+    ...(options.surgeDialect !== 'surfboard' && network.tunExcludedRoutes?.length
+      ? [`tun-excluded-routes = ${network.tunExcludedRoutes.join(', ')}`]
+      : []),
     `dns-server = ${network.dnsServers.join(', ')}`,
     'test-timeout = 5',
     '',

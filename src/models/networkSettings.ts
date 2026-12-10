@@ -56,7 +56,35 @@ export function networkSettingsDraft(
 export function effectiveNetworkSettings(
   settings?: RuleSchemeNetworkSettings,
 ): RuleSchemeNetworkSettings {
-  return networkSettingsDraft(settings)
+  return {
+    ...networkSettingsDraft(settings),
+    // 旁路列表不参与 DNS 校验，也不受 DNS 面板默认值影响，原样带给生成器。
+    skipProxyHosts: settings?.skipProxyHosts ?? [],
+    tunExcludedRoutes: settings?.tunExcludedRoutes ?? [],
+  }
+}
+
+/**
+ * `skip-proxy` 的单个主机：域名、`*` 通配、IP、`192.168.2.*` 或 CIDR。
+ * 含空格、`=` 或控制字符的条目会让所在 `[General]` 行失效，直接丢弃。
+ */
+export function normalizedSkipProxyHost(value: string): string | undefined {
+  const candidate = value.trim()
+  if (!candidate || candidate.length > 253) return undefined
+  if (!/[A-Za-z0-9]/.test(candidate)) return undefined
+  return /^[A-Za-z0-9._*:/-]+$/.test(candidate) ? candidate : undefined
+}
+
+/** `tun-excluded-routes` / `bypass-tun` 只接受合法 IPv4/IPv6 CIDR。 */
+export function normalizedExcludedRoute(value: string): string | undefined {
+  const candidate = value.trim()
+  const parts = candidate.split('/')
+  if (parts.length !== 2) return undefined
+  const prefix = Number(parts[1])
+  if (!/^\d+$/.test(parts[1]) || !Number.isInteger(prefix) || String(prefix) !== parts[1]) return undefined
+  if (ipv4(parts[0])) return prefix <= 32 ? candidate : undefined
+  if (ipv6(parts[0])) return prefix <= 128 ? candidate : undefined
+  return undefined
 }
 
 export function latencyTestURL(
