@@ -1056,20 +1056,6 @@ export function generateSingBox(
       }]
     : []
 
-  // Hiddify 的 1.13 没有 http_clients；给远程规则集下载指定一个代理出站，
-  // 否则在中国网络里直连 raw.githubusercontent.com 很容易失败。
-  if (options.target === 'hiddify' && remoteRuleSetDefs.length) {
-    let detour: string | undefined
-    if (!['DIRECT', 'REJECT'].includes(finalGroup.toUpperCase())
-      && resolved.some(({ group }) => group.name === finalGroup)) {
-      detour = finalGroup
-    } else {
-      detour = resolved.find(({ members }) => members.length)?.group.name
-        ?? (emittedNodes[0] ? displayName(emittedNodes[0]) : undefined)
-    }
-    if (detour) for (const definition of remoteRuleSetDefs) definition.download_detour = detour
-  }
-
   const modeRulesStart = options.target === 'sing-box'
     ? [
         globalProxyTag
@@ -1112,9 +1098,9 @@ export function generateSingBox(
       ? { experimental: { clash_api: { default_mode: '规则判定' } } }
       : {}),
   }
-  // sing-box 1.14 不再使用隐式下载器；独立 sing-box 目标显式提供 Go HTTP 客户端。
-  // Hiddify 内嵌的 1.13 不认识这个顶层字段，因此不写。
-  if (options.target === 'sing-box' && remoteRuleSetDefs.length) {
+  // sing-box 1.14+ 不再使用隐式下载器；Hiddify 5.5 也已是 sing-box 1.15 内核，
+  // 与独立 sing-box 目标一样显式提供 Go HTTP 客户端。
+  if (remoteRuleSetDefs.length) {
     config.http_clients = [{
       tag: 'tower-rule-set',
       engine: 'go',

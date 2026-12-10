@@ -1057,8 +1057,7 @@ export function ExportTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
         }).text
         if (nodeText.trim()) nodeTargets.surfboard = nodeText
       }
-      // sing-box 1.14 的远程规则集需要 http_clients，Hiddify 内嵌 1.13 不接受；
-      // 发布时给两个 JSON 客户端各自一份目标变体。
+      // sing-box 与 Hiddify 5.5 的规则集下载写法不同；发布时给两个 JSON 客户端各自一份目标变体。
       for (const targetKey of ['sing-box', 'hiddify'] as const) {
         const client = CLIENTS.find((item) => item.target === targetKey)
         if (!client) continue
