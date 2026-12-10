@@ -86,3 +86,42 @@ test('取消新建自有节点后对话框关闭且工作区保持空状态', as
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(page.getByRole('heading', { level: 2, name: '从一条订阅开始' })).toBeVisible()
 })
+
+/** 通过手动表单创建一个 Shadowsocks 节点；后续用例复用这条主流程。 */
+async function createManualSSNode(page: Page, name: string) {
+  await page.getByRole('button', { name: '+ 自有节点' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '手动填写' }).click()
+
+  const editor = page.getByRole('dialog')
+  await expect(editor.getByRole('heading', { name: '新建自有节点' })).toBeVisible()
+  await editor.getByLabel('名称（可选）').fill(name)
+  await editor.getByLabel('服务器').fill('e2e.example.com')
+  await editor.getByLabel('端口').fill('8388')
+  await editor.getByLabel('密码').fill('e2e-pass')
+  await editor.getByRole('button', { name: '创建节点' }).click()
+  await expect(editor).toBeHidden()
+}
+
+test('手动创建 Shadowsocks 节点后进入自有节点列表与导出池', async ({ page }) => {
+  await page.goto('/')
+  await createManualSSNode(page, 'E2E SS')
+
+  await expect(page.getByRole('heading', { name: '自有节点' })).toBeVisible()
+  await expect(page.getByText('E2E SS', { exact: true })).toBeVisible()
+
+  await sidebarNav(page).getByRole('button', { name: '导出', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: '导出与发布' })).toBeVisible()
+  await expect(page.getByText('当前没有启用的节点：请先在「订阅管理」添加订阅、自有节点或启用节点。')).toHaveCount(0)
+})
+
+test('订阅页搜索能过滤自有节点并给出空状态', async ({ page }) => {
+  await page.goto('/')
+  await createManualSSNode(page, 'E2E 搜索节点')
+
+  const search = page.getByLabel('搜索订阅与节点')
+  await search.fill('E2E 搜索节点')
+  await expect(page.getByText('E2E 搜索节点', { exact: true })).toBeVisible()
+
+  await search.fill('不存在的节点')
+  await expect(page.getByText('没有匹配「不存在的节点」的订阅或节点')).toBeVisible()
+})
