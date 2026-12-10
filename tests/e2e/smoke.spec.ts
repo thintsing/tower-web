@@ -125,3 +125,27 @@ test('订阅页搜索能过滤自有节点并给出空状态', async ({ page }) 
   await search.fill('不存在的节点')
   await expect(page.getByText('没有匹配「不存在的节点」的订阅或节点')).toBeVisible()
 })
+
+test('粘贴导入规则方案后立即启用并关闭导入卡片', async ({ page }) => {
+  await page.goto('/')
+  await sidebarNav(page).getByRole('button', { name: '规则配置' }).click()
+
+  await page.getByRole('button', { name: '+ 导入方案' }).click()
+  await expect(page.getByRole('heading', { name: '导入规则方案' })).toBeVisible()
+  await page.getByPlaceholder('例如：ACL4SSR 精简自定义').fill('E2E 方案')
+  await page.getByPlaceholder(/ruleset=广告/).fill([
+    'proxy-groups:',
+    '  - name: 节点选择',
+    '    type: select',
+    '    proxies:',
+    '      - DIRECT',
+    'rules:',
+    '  - DOMAIN-SUFFIX,example.com,DIRECT',
+    '  - MATCH,DIRECT',
+    '',
+  ].join('\n'))
+  await page.getByRole('button', { name: '粘贴导入' }).click()
+
+  await expect(page.getByRole('heading', { name: '导入规则方案' })).toBeHidden()
+  await expect(page.getByText('E2E 方案').first()).toBeVisible()
+})
