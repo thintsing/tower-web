@@ -26,9 +26,9 @@ type SingBoxDNSServer = Record<string, unknown>
 const CHINA_RULE_SET_TAG = 'tower-geoip-cn'
 const REMOTE_CN_TAG = 'remote-cn'
 
-/** `masque-client` endpoint 需要 sing-box 1.15；App Store 的 sing-box MT 仍是 1.14，
- *  未知 endpoint 会让整份配置加载失败。等 MT 跟进后再把 sing-box 加回这里。 */
-const MASQUE_ENDPOINT_TARGETS = new Set<ClientTarget>()
+/** `masque-client` endpoint 需要 sing-box 1.15；Hiddify 5.5 已升级到 1.15 内核，
+ *  App Store 的 sing-box MT 仍是 1.14，未知 endpoint 会让整份配置加载失败。 */
+const MASQUE_ENDPOINT_TARGETS = new Set<ClientTarget>(['hiddify'])
 
 /** sing-box 的 port / port_range 取值：443、8000-8100、>1000，多个用 / 分隔。 */
 function portBounds(value: string): { ports: number[]; ranges: string[] } | undefined {
@@ -745,10 +745,12 @@ export function generateSingBox(
   const emitted = new Set<string>()
   for (const node of usable) {
     const name = displayName(node)
-    // sing-box MT（1.11+）把 WireGuard 写在顶层 endpoints；MASQUE 等客户端 1.15 后再打开。Hiddify 不写。
+    // sing-box MT（1.11+）把 WireGuard 写在顶层 endpoints；Hiddify 5.5 只额外开放 MASQUE endpoint。
     const endpoint = options.target === 'sing-box'
       ? (masqueEndpointForTarget(node, name, options.target) ?? singboxWireGuardEndpoint(node, name))
-      : undefined
+      : options.target
+        ? masqueEndpointForTarget(node, name, options.target)
+        : undefined
     if (endpoint) {
       endpoints.push(endpoint)
       emitted.add(node.id)
@@ -1010,7 +1012,7 @@ export function generateSingBox(
   if (protection !== 'strict' && directFinal) {
     dnsPlan.final = dnsPlan.domesticTag
   }
-  // 官方 sing-box 1.14 才有 evaluate + match_response；Hiddify 的 1.13 不加 ECS 提示。
+  // 官方 sing-box 1.14 才有 evaluate + match_response；Hiddify 目标仍按保守口径不写 ECS。
   const ecs = options.target === 'sing-box'
     && protection !== 'follow-scheme'
     && !!dnsProxyGroup

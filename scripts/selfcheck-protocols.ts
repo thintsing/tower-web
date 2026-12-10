@@ -687,16 +687,25 @@ proxies:
     assert.ok(!config.endpoints)
   })
 
-  check('basic MASQUE 不写入 mihomo、sing-box 或 Hiddify', () => {
+  check('Hiddify 5.5 写 basic MASQUE endpoint，独立 sing-box 仍跳过', () => {
+    const node = parse(SINGBOX_ENDPOINTS).nodes[0]
+    const hiddify = generateSingBox([node], scheme, { target: 'hiddify' })
+    assert.equal(hiddify.skipped, 0)
+    const config = JSON.parse(hiddify.text)
+    assert.equal(config.endpoints?.[0]?.type, 'masque-client')
+    assert.equal(config.endpoints[0].server, 'masque-basic.example.com')
+    const nodesOnly = generateSingBox([node], scheme, { target: 'hiddify', contentMode: 'nodes' })
+    assert.equal(nodesOnly.skipped, 0)
+    assert.equal(JSON.parse(nodesOnly.text).endpoints?.[0]?.type, 'masque-client')
+    const singbox = generateSingBox([node], scheme, { target: 'sing-box' })
+    assert.equal(singbox.skipped, 1)
+  })
+
+  check('basic MASQUE 不写入 mihomo', () => {
     const node = parse(SINGBOX_ENDPOINTS).nodes[0]
     assert.equal(clashSkippedCount([node], 'clash-verge'), 1)
     const clash = generateClashYAML([node], scheme, { target: 'clash-verge' })
     assert.ok(!clash.includes('MASQUE Basic'))
-    for (const target of ['sing-box', 'hiddify'] as const) {
-      const result = generateSingBox([node], scheme, { target })
-      assert.equal(result.skipped, 1)
-      assert.ok(!JSON.parse(result.text).endpoints)
-    }
   })
 
   check('非法或未支持的 masque-client 字段不会被静默降级', () => {
