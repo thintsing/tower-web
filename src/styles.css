@@ -3104,6 +3104,29 @@ dialog h3 { font-family: var(--font-display); font-size: 20px; font-weight: 600;
   flex: 1;
   line-height: 1.5;
 }
+/* Service Worker 更新提示：新构建就绪时出现，可以稍后处理。 */
+.update-alert {
+  position: fixed;
+  z-index: 62;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(680px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.update-alert span {
+  flex: 1;
+  line-height: 1.5;
+}
 
 /* ---------- 示例工作区 ---------- */
 .demo-banner {

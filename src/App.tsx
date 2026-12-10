@@ -2644,6 +2644,8 @@ export function App() {
     serial: getStorageFullSerial(),
   }))
   const [storageDismissedSerial, setStorageDismissedSerial] = useState(0)
+  const [pwaUpdate, setPWAUpdate] = useState<ServiceWorker | null>(null)
+  const [pwaUpdateDismissed, setPWAUpdateDismissed] = useState(false)
   const workspaceStatus = useWorkspaceStatus()
   const workspaceMode = workspaceStatus.mode
 
@@ -2725,6 +2727,16 @@ export function App() {
     const handler = () => setExportTick((value) => value + 1)
     window.addEventListener('tower:exported', handler)
     return () => window.removeEventListener('tower:exported', handler)
+  }, [])
+
+  // Service Worker 更新由 main.tsx 检测；这里只负责提示，不主动打断用户操作。
+  useEffect(() => {
+    const handler = (event: Event) => {
+      setPWAUpdate((event as CustomEvent<ServiceWorker>).detail)
+      setPWAUpdateDismissed(false)
+    }
+    window.addEventListener('tower:pwa-update', handler)
+    return () => window.removeEventListener('tower:pwa-update', handler)
   }, [])
 
   const flowSteps = buildFlow({
@@ -2928,6 +2940,26 @@ export function App() {
       {/* 示例工作区使用独立命名空间，不需要也不应该经过局域网访问门。 */}
       {!DEMO_MODE && <LANAccessGate />}
       <WorkspaceStatusBanner />
+      {pwaUpdate && !pwaUpdateDismissed && (
+        <div className="update-alert" role="status">
+          <strong>塔台有新版本</strong>
+          <span>刷新后使用最新版本，当前页面里的数据不会丢失。</span>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => pwaUpdate.postMessage({ type: 'SKIP_WAITING' })}
+          >
+            刷新更新
+          </button>
+          <button
+            type="button"
+            className="storage-alert-close"
+            onClick={() => setPWAUpdateDismissed(true)}
+          >
+            稍后
+          </button>
+        </div>
+      )}
       {showStorageFull && (
         <div className="storage-alert" role="alert">
           <strong>浏览器存储已满</strong>

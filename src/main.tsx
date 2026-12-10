@@ -27,7 +27,29 @@ createRoot(document.getElementById('root')!).render(<App />)
 // 生产构建注册离线外壳；开发模式不注册，避免热更新拿旧缓存。
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    // 首次安装时 clients.claim() 也会触发 controllerchange；只有页面本来受旧
+    // Service Worker 控制时才需要刷新，避免新访客刚打开就被强制重载。
+    const hadController = !!navigator.serviceWorker.controller
+    let refreshing = false
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || refreshing) return
+      refreshing = true
+      window.location.reload()
+    })
+    navigator.serviceWorker.register('/sw.js').then((registration) => {
+      const notify = (worker: ServiceWorker | null) => {
+        // 首次安装没有旧 controller，不需要提示更新。
+        if (!worker || !navigator.serviceWorker.controller) return
+        window.dispatchEvent(new CustomEvent<ServiceWorker>('tower:pwa-update', { detail: worker }))
+      }
+      registration.addEventListener('updatefound', () => {
+        const worker = registration.installing
+        worker?.addEventListener('statechange', () => {
+          if (worker.state === 'installed') notify(worker)
+        })
+      })
+      if (registration.waiting) notify(registration.waiting)
+    }).catch(() => {
       // 浏览器禁用 Service Worker（隐私模式等）时不影响正常使用。
     })
   })
