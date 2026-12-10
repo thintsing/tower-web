@@ -692,6 +692,46 @@ function main(): void {
     assert.equal(generateBase64Subscription([V2RAY_PLUGIN]).skipped, 1)
   })
 
+  check('Quantumult X 1.9.0 导出 Hysteria 2', () => {
+    const base: ProxyNode = {
+      id: 'hy2-quanx',
+      kind: 'hysteria2',
+      name: 'Hy2 QuanX',
+      server: 'hy2.example.com',
+      port: 443,
+      password: 'hy2-pass',
+      tls: true,
+      skipCertificateVerification: false,
+      rawURI: '',
+    }
+    const plain = generateQuanX([base], scheme)
+    assert.equal(plain.skipped, 0)
+    assert.ok(plain.text.includes('hysteria2=hy2.example.com:443'))
+    assert.ok(plain.text.includes('password=hy2-pass'))
+    assert.ok(plain.text.includes('udp-relay=true'))
+
+    const salamander = generateQuanX([{ ...base, id: 'hy2-salamander', obfs: 'salamander', obfsParam: 'obfs-pass' }], scheme)
+    assert.equal(salamander.skipped, 0)
+    assert.ok(salamander.text.includes('salamander-password=obfs-pass'))
+    assert.ok(!salamander.text.includes('obfs=salamander'))
+
+    const gecko = generateQuanX([{ ...base, id: 'hy2-gecko', obfs: 'gecko', obfsParam: 'gecko-pass' }], scheme)
+    assert.equal(gecko.skipped, 0)
+    assert.ok(gecko.text.includes('gecko-password=gecko-pass'))
+
+    const shortObfs = generateQuanX([{ ...base, id: 'hy2-short', obfs: 'salamander', obfsParam: 'abc' }], scheme)
+    assert.equal(shortObfs.skipped, 1)
+    const unknownObfs = generateQuanX([{ ...base, id: 'hy2-unknown', obfs: 'xor', obfsParam: 'long-enough' }], scheme)
+    assert.equal(unknownObfs.skipped, 1)
+
+    const hopping = generateQuanX([{ ...base, id: 'hy2-hopping', portHopping: '20000-30000' }], scheme)
+    assert.equal(hopping.skipped, 0)
+    assert.ok(hopping.text.includes('port-hopping=20000-30000'))
+    const listed = generateQuanX([{ ...base, id: 'hy2-list', portHopping: '20000-30000,40000-50000' }], scheme)
+    assert.equal(listed.skipped, 0)
+    assert.ok(!listed.text.includes('port-hopping='))
+  })
+
   check('SS cipher / Snell 版本 / VLESS encryption 按目标限制', () => {
     const chacha2022: ProxyNode = { ...SS_TLS, id: 'chacha', tls: false, sni: undefined, cipher: '2022-blake3-chacha20-poly1305' }
     assert.equal(generateSurge([chacha2022], scheme).skipped, 1)

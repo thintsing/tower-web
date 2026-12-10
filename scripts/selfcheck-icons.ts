@@ -177,10 +177,10 @@ check('Loon 不再写 TUIC，但仍写 Hysteria 2', () => {
   assert.ok(loonHy2.text.includes('Hysteria2'))
 })
 
-check('Quantumult X 不再写 Hysteria 2 / TUIC', () => {
+check('Quantumult X 不再写 TUIC，但写出 Hysteria 2', () => {
   const result = generateQuanX([node('hy2', 'hysteria2'), node('tuic', 'tuic')], SCHEME, { target: 'quanx' })
-  assert.equal(result.skipped, 2)
-  assert.ok(!result.text.includes('hysteria2='))
+  assert.equal(result.skipped, 1)
+  assert.ok(result.text.includes('hysteria2='))
   assert.ok(!result.text.includes('tuic='))
 })
 

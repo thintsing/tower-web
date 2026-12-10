@@ -140,6 +140,25 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
       parts.push(...tls(), 'udp-relay=false', `tag=${tag}`)
       return parts.join(', ')
     }
+    case 'hysteria2': {
+      // Quantumult X 1.9.0 的写法：没有 obfs= 键，混淆器名字直接变成密码键名。
+      const parts = [`hysteria2=${addr}`, `password=${node.password ?? ''}`]
+      if (node.obfs) {
+        parts.push(`${node.obfs.toLowerCase()}-password=${node.obfsParam ?? ''}`)
+      }
+      // 一行只能写一个 low-high 范围；列表省略，节点仍走基础端口。
+      const hopping = (node.portHopping ?? '')
+        .split(/[\s,]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+      if (hopping.length === 1 && /^\d+-\d+$/.test(hopping[0])) {
+        parts.push(`port-hopping=${hopping[0]}`)
+      }
+      parts.push(...tls())
+      // Hy2 是 QUIC；QuanX 只有显式关闭时才不转发 UDP。
+      parts.push(`udp-relay=${node.udpRelayEnabled === false ? 'false' : 'true'}`, `tag=${tag}`)
+      return parts.join(', ')
+    }
     case 'socks5': {
       const parts = [`socks5=${addr}`]
       if (node.username) parts.push(`username=${node.username}`)
@@ -158,7 +177,7 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
       return parts.join(', ')
     }
     default:
-      // snell / wireguard / ssh / hysteria2 / tuic / anytls：QuanX 无对应语法
+      // snell / wireguard / ssh / tuic / anytls：QuanX 无对应语法
       return undefined
   }
 }

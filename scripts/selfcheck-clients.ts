@@ -388,7 +388,8 @@ if (quanxNodes.extension !== 'txt' || quanxNodes.text.includes('[general]') || q
   problems.push('quanx: 仅节点应输出纯 server_remote 行')
 }
 if (!quanxNodes.text.includes('shadowsocks=ss.example.com:8388')) problems.push('quanx: 仅节点缺少 SS 行')
-if (quanxNodes.skipped !== 1) problems.push(`quanx: Hysteria2 应跳过 1 个，实际 ${quanxNodes.skipped}`)
+if (!quanxNodes.text.includes('hysteria2=hy.example.com')) problems.push('quanx: 仅节点缺少 Hysteria2 行')
+if (quanxNodes.skipped !== 0) problems.push(`quanx: Hysteria2 已支持，不应跳过，实际 ${quanxNodes.skipped}`)
 const nodeYamlChecks: Array<[string, typeof clashNodes]> = [
   ['clash', clashNodes],
   ['shadowrocket', shadowrocketNodes],

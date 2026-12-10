@@ -164,6 +164,12 @@ export function hysteria2ObfsSupported(node: ProxyNode, target?: ClientTarget): 
   if (node.kind !== 'hysteria2') return true
   const obfs = hysteria2ObfsType(node)
   if (!obfs) return true
+  // QuanX 1.9.0 只认 salamander / gecko 两种混淆器，密码键名由类型决定；
+  // Sub-Store 的 QuanX 生成器同样拒绝少于 4 字节的混淆密码。
+  if (target === 'quanx') {
+    if (!['salamander', 'gecko'].includes(obfs.type)) return false
+    return new TextEncoder().encode(obfs.password).length >= 4
+  }
   // Surge 的 Salamander 参数目前只在 Mac 版文档中出现；iOS 版写入未知参数
   // 会得到无法加载的策略，因此 iOS 目标宁可跳过该节点。
   if (target === 'surge') return false
