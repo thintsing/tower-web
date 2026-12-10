@@ -1,7 +1,7 @@
 // Target-specific node capabilities ported from the iOS app's
 // ConfigurationGenerator.swift. These checks keep Tower from emitting a
 // configuration that a client accepts but can never connect with.
-import type { ClientTarget, ProxyNode } from '../models/types'
+import type { ClientTarget, ProxyKind, ProxyNode } from '../models/types'
 import { surgeAcceptsTrustTunnelAuthKey, surgeAcceptsVLESS, surgeAcceptsVLESSEncryption, type SurgeTier } from './surgeCapabilities'
 
 const MIHOMO_TARGETS = new Set<ClientTarget>([
@@ -136,6 +136,51 @@ export function vlessEncryptionSupported(
     return !!surgeTier && surgeTier >= 2 && surgeAcceptsVLESSEncryption(node.vlessEncryption)
   }
   return !target || MIHOMO_TARGETS.has(target)
+}
+
+const SURFBOARD_KINDS = new Set<ProxyKind>([
+  'ss', 'vmess', 'vless', 'trojan', 'hysteria2', 'tuic',
+  'wireguard', 'anytls', 'snell', 'socks5', 'http',
+])
+
+/** Surfboard 手册列出的 Shadowsocks 加密方式；空值按 aes-256-gcm 处理。 */
+const SURFBOARD_CIPHERS = new Set([
+  'none',
+  '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm',
+  'aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm',
+  'chacha20-ietf-poly1305', 'xchacha20-ietf-poly1305',
+  'rc4', 'rc4-md5', 'aes-128-cfb', 'aes-192-cfb', 'aes-256-cfb',
+  'aes-128-ctr', 'aes-192-ctr', 'aes-256-ctr', 'bf-cfb',
+  'camellia-128-cfb', 'camellia-192-cfb', 'camellia-256-cfb',
+  'salsa20', 'chacha20', 'chacha20-ietf',
+])
+
+/**
+ * Surfboard 读 Surge 配置，但手册覆盖的代理比 Surge 少：SSH / TrustTunnel /
+ * MASQUE 未知类型会让整份配置导入失败，VMess / Trojan 只支持 WebSocket，
+ * SS 不写 ShadowTLS，Snell 最高 5，WireGuard 必须带 dns-server / mtu 且
+ * 没有保留字节。未知节点跳过并计数，而不是交给 Surfboard 猜。
+ */
+export function surfboardNodeSupported(node: ProxyNode): boolean {
+  if (!SURFBOARD_KINDS.has(node.kind)) return false
+  switch (node.kind) {
+    case 'vmess':
+    case 'trojan':
+      return (node.transport ?? '').toLowerCase() !== 'httpupgrade'
+    case 'ss': {
+      if (node.shadowTLS || node.plugin === 'shadow-tls') return false
+      const cipher = normalizedCipher(node)
+      return !cipher || SURFBOARD_CIPHERS.has(cipher)
+    }
+    case 'snell':
+      return (node.version ?? 1) >= 1 && (node.version ?? 1) <= 5
+    case 'wireguard': {
+      const reserved = (node.wireGuardReserved ?? '').replace(/[[\]\s"']/g, '')
+      return !reserved && !!(node.wireGuardDNS ?? '').trim() && node.wireGuardMTU !== undefined
+    }
+    default:
+      return true
+  }
 }
 
 function hasShadowTLS(node: ProxyNode): boolean {

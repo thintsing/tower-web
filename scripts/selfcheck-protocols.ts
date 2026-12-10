@@ -14,6 +14,7 @@ import { generateSurge } from '../src/generator/surge'
 import { surgeBetaNodeCount } from '../src/generator/surgeCapabilities'
 import { generateBase64Subscription } from '../src/generator/base64Sub'
 import { nodeShareText } from '../src/generator/shareLink'
+import { surfboardNodeSupported } from '../src/generator/nodeCapabilities'
 
 let failures = 0
 
@@ -784,6 +785,53 @@ function main(): void {
     const listed = generateQuanX([{ ...base, id: 'hy2-list', portHopping: '20000-30000,40000-50000' }], scheme)
     assert.equal(listed.skipped, 0)
     assert.ok(!listed.text.includes('port-hopping='))
+  })
+
+  check('Surfboard 方言：按手册跳过协议 / 传输 / 插件', () => {
+    assert.equal(surfboardNodeSupported({ ...SNELL, id: 'surf-snell5', version: 5 }), true)
+    assert.equal(surfboardNodeSupported({ ...SNELL, id: 'surf-snell6', version: 6 }), false)
+
+    const ssh: ProxyNode = {
+      ...SS_TLS,
+      id: 'surf-ssh',
+      kind: 'ssh',
+      username: 'user',
+      password: 'pass',
+      ssh: { hostKeys: [] },
+    }
+    assert.equal(surfboardNodeSupported(ssh), false)
+
+    const vmessUpgrade: ProxyNode = {
+      ...SS_TLS,
+      id: 'surf-vmess',
+      kind: 'vmess',
+      uuid: '11111111-1111-1111-1111-111111111111',
+      transport: 'httpupgrade',
+    }
+    assert.equal(surfboardNodeSupported(vmessUpgrade), false)
+    assert.equal(surfboardNodeSupported({ ...vmessUpgrade, transport: 'ws' }), true)
+    assert.equal(surfboardNodeSupported(SHADOW_TLS), false)
+
+    const wireguard: ProxyNode = {
+      ...SS_TLS,
+      id: 'surf-wg',
+      kind: 'wireguard',
+      wireGuardPrivateKey: 'private',
+      wireGuardPublicKey: 'public',
+      wireGuardDNS: '',
+      wireGuardMTU: 1280,
+    }
+    assert.equal(surfboardNodeSupported(wireguard), false)
+    assert.equal(surfboardNodeSupported({ ...wireguard, wireGuardDNS: '1.1.1.1' }), true)
+    assert.equal(surfboardNodeSupported({ ...wireguard, wireGuardDNS: '1.1.1.1', wireGuardReserved: '[1, 2, 3]' }), false)
+
+    const surfSS: ProxyNode = { ...SS_TLS, id: 'surf-ss', tls: false, sni: undefined }
+    const surf = generateSurge([surfSS, ssh], scheme, { target: 'surge', surgeDialect: 'surfboard' })
+    assert.equal(surf.skipped, 1)
+    assert.ok(surf.text.includes('ss-tls.example.com'))
+    assert.ok(!surf.text.includes('surf-ssh'))
+    const surge = generateSurge([surfSS, ssh], scheme, { target: 'surge' })
+    assert.equal(surge.skipped, 0)
   })
 
   check('SS cipher / Snell 版本 / VLESS encryption 按目标限制', () => {

@@ -1642,6 +1642,7 @@ const SUB_TARGET_FORMAT = {
 const SUB_TARGET_CANONICAL = {
   surge: 'surge',
   'surge-mac': 'surge-mac',
+  surfboard: 'surfboard',
   clash: 'clash',
   stash: 'clash',
   'clash-apple': 'clash-apple',
@@ -1727,7 +1728,7 @@ function subTargetFromUserAgent(userAgent) {
   if (agent.includes('stash')) return 'clash'
   if (agent.includes('karing')) return 'karing'
   if (agent.includes('egern')) return 'egern'
-  if (agent.includes('surfboard')) return 'surge'
+  if (agent.includes('surfboard')) return 'surfboard'
   if (agent.includes('surge')) return 'surge'
   if (agent.includes('loon')) return 'loon'
   // v2rayNG / v2rayN / V2Box 只认 Base64 分享链接列表，读不了 Clash / sing-box。

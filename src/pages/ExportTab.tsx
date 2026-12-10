@@ -22,6 +22,7 @@ import { resolveHostedBaseURL } from '../rules/remoteFormats'
 import { formatSupportsProxyCollections, prepareSchemeForExport } from '../generator/groups'
 import { analyzeRuleCompatibility } from '../generator/compatibility'
 import { describeSubscriptionFormatFailures, generateConfig, generateSubscriptionFormatsDetailed, SUBSCRIPTION_FORMAT_TITLES } from '../generator'
+import { generateSurge } from '../generator/surge'
 import { generateRuleFile, type RuleFileFormat } from '../generator/ruleFiles'
 import { refreshRuleSetReferences } from '../rules/importers'
 import { anywhereAjsonCount, anywhereAjsonDocument } from '../generator/anywhere'
@@ -985,7 +986,9 @@ export function ExportTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
       }
       // Stash / Surge Mac 的 Tailscale 写法与同格式其他客户端不同；Karing、
       // Egern、Hiddify 不支持，需要不带 Tailscale 的变体。
-      const targets: Partial<Record<ClientTarget, string>> = {}
+      const targets: Partial<Record<ClientTarget | 'surfboard', string>> = {}
+      // 仅节点目标变体也会在下面提前加入 Surfboard，所以先声明。
+      const nodeTargets: Partial<Record<ClientTarget | 'surfboard', string>> = {}
       // Shadowrocket 与 Clash 共用 YAML 载体，但它不支持 proxy-providers。
       // 始终提供目标变体，避免发布链接把代理集合写进 Shadowrocket 配置。
       const shadowrocket = CLIENTS.find((client) => client.target === 'shadowrocket')
@@ -1024,6 +1027,35 @@ export function ExportTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
           tailnets: [],
           hostedBaseURL,
         }).text
+      }
+      // Surfboard 复用 Surge 写法，但它的手册覆盖的代理更少；单独生成一份，
+      // 服务端按 target=surfboard / Surfboard UA 优先取这份。
+      const surgeClient = CLIENTS.find((client) => client.target === 'surge')
+      if (surgeClient) {
+        const mode = effectiveContentMode(surgeClient, exportContentModes, exportContentMode)
+        const prepared = prepareSchemeForExport(scheme, policySelections, {
+          preferRuleSets,
+          format: 'surge',
+          target: 'surge',
+          ruleSetExclusions,
+          hostedBaseURL,
+        })
+        const text = generateSurge(usable, prepared, {
+          contentMode: mode,
+          nameForNode,
+          remoteSubscriptions,
+          target: 'surge',
+          surgeDialect: 'surfboard',
+          hostedBaseURL,
+        }).text
+        if (text.trim()) targets.surfboard = text
+        const nodeText = generateSurge(usable, scheme, {
+          contentMode: 'nodes',
+          nameForNode,
+          target: 'surge',
+          surgeDialect: 'surfboard',
+        }).text
+        if (nodeText.trim()) nodeTargets.surfboard = nodeText
       }
       // sing-box 1.14 的远程规则集需要 http_clients，Hiddify 内嵌 1.13 不接受；
       // 发布时给两个 JSON 客户端各自一份目标变体。
@@ -1071,7 +1103,6 @@ export function ExportTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
       }
       // 仅节点目标变体：Surge / Shadowrocket / Karing / sing-box 系的节点写法
       // 与通用载体不同；content=nodes 链接按 target 取这里的一份。
-      const nodeTargets: Partial<Record<ClientTarget, string>> = {}
       for (const targetKey of ['surge', 'surge-mac', 'shadowrocket', 'karing', 'sing-box', 'hiddify'] as const) {
         const client = CLIENTS.find((item) => item.target === targetKey)
         if (!client) continue

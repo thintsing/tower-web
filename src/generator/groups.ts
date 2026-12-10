@@ -40,6 +40,11 @@ export interface OutputOptions {
   /** Surge 测试版档位；缺省为正式版基线（不写 VLESS / XHTTP / HTTPUpgrade）。 */
   surgeTier?: SurgeTier
   /**
+   * Surge 方言：`surfboard` 复用 Surge 写法，但按 Surfboard 手册
+   * 跳过它不识别的协议 / 传输 / 插件。
+   */
+  surgeDialect?: 'surge' | 'surfboard'
+  /**
    * 服务端托管规则集的对外基础地址（例如 TOWER_PUBLIC_URL）。
    * 空字符串表示明确没有可达地址：provider 引用不能退回 localhost。
    */

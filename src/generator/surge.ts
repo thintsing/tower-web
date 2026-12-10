@@ -11,6 +11,7 @@ import {
 import { inlineSetReference, surgeInlinePayload } from '../rules/inlineSets'
 import { supportsRuleSetReference } from '../rules/remoteFormats'
 import { effectiveNetworkSettings, latencyTestURL } from '../models/networkSettings'
+import { surfboardNodeSupported } from './nodeCapabilities'
 import { nodeSupportedForTarget } from './nodeCapabilities'
 import { surgeAcceptsVLESS, surgeAcceptsVLESSEncryption, type SurgeTier } from './surgeCapabilities'
 import { withPolicyGroupIcons } from './groupIcons'
@@ -334,6 +335,11 @@ export function generateSurge(
     // Surge's policy-path list is proxy lines only and cannot carry the
     // separate [WireGuard …] section, so keep those in full-profile export.
     if (nodesOnly && node.kind === 'wireguard') {
+      skipped += 1
+      continue
+    }
+    // Surfboard 与 Surge 共用写法，但它的手册没有这些协议 / 传输 / 插件。
+    if (options.surgeDialect === 'surfboard' && !surfboardNodeSupported(node)) {
       skipped += 1
       continue
     }
