@@ -196,12 +196,20 @@ export function socksTLSSupported(node: ProxyNode, target?: ClientTarget): boole
 export function shadowTLSSupported(node: ProxyNode, target?: ClientTarget): boolean {
   if (!hasShadowTLS(node)) return true
   const options = node.shadowTLS
-  if (node.kind !== 'ss' || node.plugin !== 'shadow-tls' || !options) return false
+  if (node.plugin !== 'shadow-tls' || !options) return false
   if (options.version < 1 || options.version > 3) return false
   if (!options.host || /[\s,]/.test(options.host)) return false
   if (options.version !== 1 && !options.password) return false
-  if (node.obfs || node.transport || node.tls) return false
+  if (node.transport || node.tls) return false
   if (node.certificateFingerprint) return false
+  if (node.kind === 'snell') {
+    // Surge 用同名 shadow-tls-* 字段把 Snell 包进 ShadowTLS；
+    // 其它客户端没有这种写法，必须跳过而不是导出成裸 Snell。
+    if (target !== 'surge' && target !== 'surge-mac') return false
+    const obfs = (node.obfs ?? '').trim().toLowerCase()
+    return !obfs || obfs === 'none'
+  }
+  if (node.kind !== 'ss' || node.obfs) return false
   if (!target) return false
   if (MIHOMO_TARGETS.has(target)) return !options.skipCertificateVerification
   if (target === 'clash') return options.version >= 2 && !node.fingerprint

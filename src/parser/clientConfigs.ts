@@ -4,7 +4,7 @@
 // different positional fields and option names. Keep one parser per section
 // family and one internal ProxyNode model; the public subscription parser
 // (`parse`) remains the only entry point.
-import type { ProxyKind, ProxyNode } from '../models/types'
+import type { ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
 import { isValidTrustTunnelAuthKey, PROXY_KIND_TITLES } from '../models/types'
 import { baseNode } from './uri'
 import {
@@ -512,11 +512,32 @@ function parseSnell(
   const psk = option(options, 'psk', 'password')
   if (!psk) return undefined
   if (!snellModeIsDefault(option(options, 'mode'))) return undefined
+
+  // Surge 用与 SS 相同的 shadow-tls-* 字段把 Snell 包进 ShadowTLS；
+  // 丢掉它们会得到一个连不上服务器的普通 Snell 节点。
+  let shadowTLS: ShadowTLSOptions | undefined
+  const shadowTLSKeys = Object.keys(options).filter((key) => key.startsWith('shadow-tls-'))
+  if (shadowTLSKeys.length) {
+    const allowed = ['shadow-tls-version', 'shadow-tls-sni', 'shadow-tls-password']
+    if (shadowTLSKeys.some((key) => !allowed.includes(key))) return undefined
+    const versionText = option(options, 'shadow-tls-version')
+    const version = versionText === undefined ? 2 : Number(versionText)
+    const host = option(options, 'shadow-tls-sni')
+    const password = option(options, 'shadow-tls-password') ?? ''
+    if (!host || !Number.isInteger(version) || version < 1 || version > 3) return undefined
+    if (version !== 1 && !password) return undefined
+    shadowTLS = { version, host, password, skipCertificateVerification: false }
+  }
+
   const node = makeNode('snell', name, target.host, target.port, raw, sourceID)
   node.password = psk
   node.version = numberOption(options, 'version')
   node.obfs = option(options, 'obfs')
   node.obfsParam = option(options, 'obfs-host')
+  if (shadowTLS) {
+    node.plugin = 'shadow-tls'
+    node.shadowTLS = shadowTLS
+  }
   applyUDP(node, options)
   return node
 }

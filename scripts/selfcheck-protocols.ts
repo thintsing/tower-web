@@ -192,6 +192,21 @@ const SHADOW_TLS: ProxyNode = {
   rawURI: '',
 }
 
+const SNELL_SHADOW_TLS: ProxyNode = {
+  id: 'snell-shadowtls-node',
+  kind: 'snell',
+  name: 'Snell ShadowTLS',
+  server: 'snell-stls.example.com',
+  port: 443,
+  password: 'snell-psk-0123456789ab',
+  version: 4,
+  plugin: 'shadow-tls',
+  shadowTLS: { version: 3, host: 'front.example.com', password: 'outer%pass' },
+  tls: false,
+  skipCertificateVerification: false,
+  rawURI: '',
+}
+
 const V2RAY_PLUGIN: ProxyNode = {
   id: 'v2ray-node',
   kind: 'ss',
@@ -658,6 +673,45 @@ function main(): void {
 
     const quanx = generateQuanX([SHADOW_TLS], scheme)
     assert.equal(quanx.skipped, 1)
+  })
+
+  check('Snell + ShadowTLS：解析保留，仅 Surge 导出', () => {
+    const parsed = parse('[Proxy]\nWrapped = snell, snell.example.com, 443, psk=psk-0123456789ab, version=4, shadow-tls-password=outer-pass, shadow-tls-sni=front.example.com, shadow-tls-version=3\n')
+    assert.equal(parsed.rejectedLineCount, 0)
+    assert.equal(parsed.nodes.length, 1)
+    const node = parsed.nodes[0]
+    assert.equal(node.kind, 'snell')
+    assert.equal(node.plugin, 'shadow-tls')
+    assert.deepEqual(node.shadowTLS, {
+      version: 3,
+      host: 'front.example.com',
+      password: 'outer-pass',
+      skipCertificateVerification: false,
+    })
+
+    const surge = generateSurge([node], scheme)
+    assert.equal(surge.skipped, 0)
+    assert.ok(surge.text.includes('shadow-tls-password=outer-pass'))
+    assert.ok(surge.text.includes('shadow-tls-sni=front.example.com'))
+    assert.ok(surge.text.includes('shadow-tls-version=3'))
+
+    const escaped = generateSurge([SNELL_SHADOW_TLS], scheme)
+    assert.equal(escaped.skipped, 0)
+    assert.ok(escaped.text.includes('shadow-tls-password=outer%25pass'))
+
+    assert.equal(generateQuanX([SNELL_SHADOW_TLS], scheme).skipped, 1)
+    assert.equal(generateLoon([SNELL_SHADOW_TLS], scheme, { target: 'loon' }).skipped, 1)
+    assert.equal(clashSkippedCount([SNELL_SHADOW_TLS], 'clash-verge'), 1)
+
+    // 不完整的组合与未知 shadow-tls 键必须拒绝，不能导出成裸 Snell。
+    const missingHost = parse('[Proxy]\nNo Host = snell, snell.example.com, 443, psk=abc, shadow-tls-password=outer-pass, shadow-tls-version=3\n')
+    assert.equal(missingHost.nodes.length, 0)
+    const unknown = parse('[Proxy]\nUnknown = snell, snell.example.com, 443, psk=abc, shadow-tls-password=outer-pass, shadow-tls-sni=front.example.com, shadow-tls-version=3, shadow-tls-skip-verify=true\n')
+    assert.equal(unknown.nodes.length, 0)
+    // version 1 不要求密码。
+    const v1 = parse('[Proxy]\nV1 = snell, snell.example.com, 443, psk=abc, shadow-tls-sni=front.example.com, shadow-tls-version=1\n')
+    assert.equal(v1.nodes.length, 1)
+    assert.equal(v1.nodes[0].shadowTLS?.version, 1)
   })
 
   check('v2ray-plugin：不支持的目标跳过，支持的写出插件', () => {

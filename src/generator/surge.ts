@@ -203,8 +203,18 @@ function surgeNode(node: ProxyNode, name: string, target?: ClientTarget, surgeTi
     case 'snell': {
       const parts = [`${n} = snell, ${server}, ${node.port}`, `psk=${node.password ?? ''}`]
       if (node.version !== undefined) parts.push(`version=${node.version}`)
-      if (node.obfs) parts.push(`obfs=${node.obfs}`)
-      if (node.obfsParam) parts.push(`obfs-host=${node.obfsParam}`)
+      if (node.shadowTLS) {
+        // Surge 的 shadow-tls-* 字段同样用于 Snell；百分号要转义，
+        // 否则 Surge 会把它当成百分号编码。
+        parts.push(`shadow-tls-password=${node.shadowTLS.password.replace(/%/g, '%25')}`)
+        parts.push(`shadow-tls-sni=${node.shadowTLS.host}`)
+        parts.push(`shadow-tls-version=${node.shadowTLS.version}`)
+        // ShadowTLS 只承载 TCP；只有源行显式要求时才写 UDP。
+        if (node.udpRelayEnabled === true && (node.version ?? 4) >= 3) parts.push('udp-relay=true')
+      } else {
+        if (node.obfs) parts.push(`obfs=${node.obfs}`)
+        if (node.obfsParam) parts.push(`obfs-host=${node.obfsParam}`)
+      }
       return parts.join(', ')
     }
     case 'anytls': {
