@@ -91,6 +91,20 @@ export interface MASQUEOptions {
   remoteDNSResolve?: boolean
 }
 
+/** AmneziaWG 握手混淆参数；只有部分 mihomo 系客户端能表达。 */
+export interface AmneziaWGOptions {
+  jc?: number
+  jmin?: number
+  jmax?: number
+  s1?: number
+  s2?: number
+  s3?: number
+  h1?: number
+  h2?: number
+  h3?: number
+  h4?: number
+}
+
 export interface ProxyNode {
   id: string
   sourceID?: string
@@ -166,6 +180,8 @@ export interface ProxyNode {
   wireGuardMTU?: number
   wireGuardPersistentKeepalive?: number
   wireGuardDNS?: string
+  /** AmneziaWG 混淆参数；存在时只有支持的 mihomo 目标能导出。 */
+  wireGuardAmnezia?: AmneziaWGOptions
   /** 原始分享链接；手动节点或仅从配置导入的节点可能没有。 */
   rawURI?: string
   /** Quota / expiry / announcement pseudo-nodes from the provider. */

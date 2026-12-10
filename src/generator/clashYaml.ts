@@ -443,6 +443,11 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
       const reserved = csv(node.wireGuardReserved)
       if (reserved.length) lines.push(`    reserved: [${reserved.join(', ')}]`)
       if (node.wireGuardMTU) lines.push(`    mtu: ${node.wireGuardMTU}`)
+      // AmneziaWG 的握手混淆参数由 mihomo 顶层字段表达。
+      for (const key of ['jc', 'jmin', 'jmax', 's1', 's2', 's3', 'h1', 'h2', 'h3', 'h4'] as const) {
+        const value = node.wireGuardAmnezia?.[key]
+        if (value !== undefined) lines.push(`    ${key}: ${value}`)
+      }
       lines.push('    udp: true')
       break
     }

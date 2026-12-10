@@ -1,6 +1,6 @@
 // URI share-link parsers (ss/ssr/vmess/vless/trojan/hysteria/hysteria2/tuic/
 // socks5/http), ported from Tower iOS SubscriptionParser.swift.
-import type { ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
+import type { AmneziaWGOptions, ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
 import {
   boolString,
   csvValues,
@@ -30,7 +30,7 @@ export function baseNode(kind: ProxyKind, raw: string, sourceID?: string): Proxy
   }
 }
 
-const AMNEZIA_WG_KEYS = new Set(['jc', 'jmin', 'jmax', 's1', 's2', 'h1', 'h2', 'h3', 'h4'])
+const AMNEZIA_WG_FIELDS = ['jc', 'jmin', 'jmax', 's1', 's2', 's3', 'h1', 'h2', 'h3', 'h4'] as const
 
 export function parseURI(rawValue: string, sourceID?: string): ProxyNode | undefined {
   const value = rawValue.trim()
@@ -79,8 +79,21 @@ function parseWireGuardURL(raw: string, sourceID?: string): ProxyNode | undefine
   const query: Record<string, string> = {}
   for (const [k, v] of url.searchParams) query[k.toLowerCase()] = v
 
-  // AmneziaWG uses extra handshake fields we cannot model.
-  if (Object.keys(query).some((k) => AMNEZIA_WG_KEYS.has(k))) return undefined
+  // AmneziaWG 的额外握手字段由 mihomo 系客户端表达，不再直接拒绝。
+  const amnezia: AmneziaWGOptions = {}
+  let hasAmnezia = false
+  for (const key of AMNEZIA_WG_FIELDS) {
+    const raw = query[key]
+    if (raw === undefined) continue
+    const value = Number(raw)
+    if (!Number.isInteger(value) || value < 0 || value > 4294967295) return undefined
+    amnezia[key] = value
+    hasAmnezia = true
+  }
+  if (amnezia.jc !== undefined && (amnezia.jc < 1 || amnezia.jc > 128)) return undefined
+  if (amnezia.jmin !== undefined && amnezia.jmax !== undefined && amnezia.jmin > amnezia.jmax) {
+    return undefined
+  }
 
   const addresses = csvValues(query['address'] ?? query['addresses'] ?? '')
   const ipv4 = addresses.find((a) => !a.includes(':'))
@@ -107,6 +120,7 @@ function parseWireGuardURL(raw: string, sourceID?: string): ProxyNode | undefine
   node.wireGuardPersistentKeepalive = keepalive
   const dnsCsv = csvValues(query['dns'] ?? query['dns-server'] ?? '').join(',')
   node.wireGuardDNS = dnsCsv || undefined
+  node.wireGuardAmnezia = hasAmnezia ? amnezia : undefined
   return node
 }
 

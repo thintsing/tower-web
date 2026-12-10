@@ -591,6 +591,55 @@ function main(): void {
     assert.equal(oldVersion.nodes.length, 0)
   })
 
+  check('AmneziaWG：Clash / URI 解析，只导出到确认的 mihomo 目标', () => {
+    const parsed = parse(`
+proxies:
+  - name: AWG
+    type: wireguard
+    server: wg.example.com
+    port: 51820
+    private-key: private
+    public-key: public
+    ip: 10.0.0.2/32
+    jc: 5
+    jmin: 200
+    jmax: 300
+    s1: 10
+    s2: 20
+    s3: 30
+    h1: 1
+    h2: 2
+    h3: 3
+    h4: 4
+`)
+    assert.equal(parsed.rejectedLineCount, 0)
+    const node = parsed.nodes[0]
+    assert.equal(node.kind, 'wireguard')
+    assert.deepEqual(node.wireGuardAmnezia, {
+      jc: 5, jmin: 200, jmax: 300, s1: 10, s2: 20, s3: 30, h1: 1, h2: 2, h3: 3, h4: 4,
+    })
+    const yamlText = generateClashYAML([node], scheme, { target: 'flclash' })
+    for (const line of ['jc: 5', 'jmin: 200', 'jmax: 300', 's3: 30', 'h4: 4']) {
+      assert.ok(yamlText.includes(line))
+    }
+    assert.equal(clashSkippedCount([node], 'flclash'), 0)
+    assert.equal(clashSkippedCount([node], 'mihomo-party'), 0)
+    assert.equal(clashSkippedCount([node], 'clash-verge'), 0)
+    assert.equal(clashSkippedCount([node], 'clash'), 1)
+    assert.equal(clashSkippedCount([node], 'karing'), 1)
+    assert.equal(generateSurge([node], scheme).skipped, 1)
+    assert.equal(generateSingBox([node], scheme, { target: 'hiddify' }).skipped, 1)
+
+    const uri = parse('wireguard://private@wg.example.com:51820?publickey=public&address=10.0.0.2/32&jc=5&jmin=200&jmax=300#AWG')
+    assert.equal(uri.nodes.length, 1)
+    assert.equal(uri.nodes[0].wireGuardAmnezia?.jc, 5)
+
+    const badJc = parse('proxies:\n  - name: AWG bad\n    type: wireguard\n    server: wg.example.com\n    port: 51820\n    private-key: p\n    public-key: q\n    jc: 0\n')
+    assert.equal(badJc.nodes.length, 0)
+    const badRange = parse('proxies:\n  - name: AWG range\n    type: wireguard\n    server: wg.example.com\n    port: 51820\n    private-key: p\n    public-key: q\n    jmin: 300\n    jmax: 200\n')
+    assert.equal(badRange.nodes.length, 0)
+  })
+
   check('Surge 跳过带 obfs 的 Snell v6', () => {
     const skipped = generateSurge([SNELL_V6_OBFS], scheme)
     assert.equal(skipped.skipped, 1)

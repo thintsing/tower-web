@@ -235,6 +235,32 @@ function main(): void {
     assert.equal(switched.plugin, undefined)
   })
 
+  check('AmneziaWG 参数往返与合法性校验', () => {
+    const wireguard: ProxyNode = {
+      id: 'manual-amnezia',
+      kind: 'wireguard',
+      name: 'AWG',
+      server: 'wg.example.com',
+      port: 51820,
+      tls: false,
+      skipCertificateVerification: false,
+      wireGuardPrivateKey: 'private',
+      wireGuardPublicKey: 'public',
+      wireGuardIPv4: '10.0.0.2/32',
+      wireGuardAllowedIPs: '0.0.0.0/0',
+      wireGuardMTU: 1280,
+      wireGuardAmnezia: { jc: 5, jmin: 200, jmax: 300, s1: 10, s2: 20, h1: 1, h2: 2, h3: 3, h4: 4 },
+      rawURI: '',
+      isManual: true,
+    }
+    const rebuilt = buildManualNode(manualDraftFromNode(wireguard), wireguard)
+    assert.deepEqual(rebuilt.wireGuardAmnezia, wireguard.wireGuardAmnezia)
+    assert.throws(
+      () => buildManualNode({ ...manualDraftFromNode(wireguard), amneziaJMin: '300', amneziaJMax: '200' }),
+      /jmin/,
+    )
+  })
+
   check('Snell v6 mode 往返与版本校验', () => {
     const snell: ProxyNode = {
       id: 'manual-snell-mode',

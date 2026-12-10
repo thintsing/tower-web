@@ -60,6 +60,17 @@ export interface ManualNodeDraft {
   wireGuardMTU: string
   wireGuardPersistentKeepalive: string
   wireGuardDNS: string
+  /** AmneziaWG 握手混淆参数；留空表示普通 WireGuard。 */
+  amneziaJC: string
+  amneziaJMin: string
+  amneziaJMax: string
+  amneziaS1: string
+  amneziaS2: string
+  amneziaS3: string
+  amneziaH1: string
+  amneziaH2: string
+  amneziaH3: string
+  amneziaH4: string
   quic: boolean
   trustTunnelAuthKey: string
   udpRelayEnabled: boolean
@@ -157,6 +168,16 @@ export function emptyManualDraft(kind: ProxyKind = 'ss'): ManualNodeDraft {
     wireGuardMTU: '',
     wireGuardPersistentKeepalive: '',
     wireGuardDNS: '',
+    amneziaJC: '',
+    amneziaJMin: '',
+    amneziaJMax: '',
+    amneziaS1: '',
+    amneziaS2: '',
+    amneziaS3: '',
+    amneziaH1: '',
+    amneziaH2: '',
+    amneziaH3: '',
+    amneziaH4: '',
     quic: false,
     trustTunnelAuthKey: '',
     udpRelayEnabled: false,
@@ -245,6 +266,16 @@ export function manualDraftFromNode(node: ProxyNode): ManualNodeDraft {
       ? String(node.wireGuardPersistentKeepalive)
       : '',
     wireGuardDNS: node.wireGuardDNS ?? '',
+    amneziaJC: node.wireGuardAmnezia?.jc !== undefined ? String(node.wireGuardAmnezia.jc) : '',
+    amneziaJMin: node.wireGuardAmnezia?.jmin !== undefined ? String(node.wireGuardAmnezia.jmin) : '',
+    amneziaJMax: node.wireGuardAmnezia?.jmax !== undefined ? String(node.wireGuardAmnezia.jmax) : '',
+    amneziaS1: node.wireGuardAmnezia?.s1 !== undefined ? String(node.wireGuardAmnezia.s1) : '',
+    amneziaS2: node.wireGuardAmnezia?.s2 !== undefined ? String(node.wireGuardAmnezia.s2) : '',
+    amneziaS3: node.wireGuardAmnezia?.s3 !== undefined ? String(node.wireGuardAmnezia.s3) : '',
+    amneziaH1: node.wireGuardAmnezia?.h1 !== undefined ? String(node.wireGuardAmnezia.h1) : '',
+    amneziaH2: node.wireGuardAmnezia?.h2 !== undefined ? String(node.wireGuardAmnezia.h2) : '',
+    amneziaH3: node.wireGuardAmnezia?.h3 !== undefined ? String(node.wireGuardAmnezia.h3) : '',
+    amneziaH4: node.wireGuardAmnezia?.h4 !== undefined ? String(node.wireGuardAmnezia.h4) : '',
     quic: node.trustTunnel?.quic ?? false,
     trustTunnelAuthKey: node.trustTunnel?.clientRandomAuthKey ?? '',
     udpRelayEnabled: node.udpRelayEnabled ?? false,
@@ -451,6 +482,29 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
   const keepalive = kind === 'wireguard'
     ? numberOrUndefined(draft.wireGuardPersistentKeepalive, 'WireGuard keepalive', 0)
     : undefined
+  let wireGuardAmnezia: ProxyNode['wireGuardAmnezia']
+  if (kind === 'wireguard') {
+    const amnezia = {
+      jc: numberOrUndefined(draft.amneziaJC, 'AmneziaWG jc', 1, 128),
+      jmin: numberOrUndefined(draft.amneziaJMin, 'AmneziaWG jmin', 0, 4294967295),
+      jmax: numberOrUndefined(draft.amneziaJMax, 'AmneziaWG jmax', 0, 4294967295),
+      s1: numberOrUndefined(draft.amneziaS1, 'AmneziaWG s1', 0, 4294967295),
+      s2: numberOrUndefined(draft.amneziaS2, 'AmneziaWG s2', 0, 4294967295),
+      s3: numberOrUndefined(draft.amneziaS3, 'AmneziaWG s3', 0, 4294967295),
+      h1: numberOrUndefined(draft.amneziaH1, 'AmneziaWG h1', 0, 4294967295),
+      h2: numberOrUndefined(draft.amneziaH2, 'AmneziaWG h2', 0, 4294967295),
+      h3: numberOrUndefined(draft.amneziaH3, 'AmneziaWG h3', 0, 4294967295),
+      h4: numberOrUndefined(draft.amneziaH4, 'AmneziaWG h4', 0, 4294967295),
+    }
+    if (Object.values(amnezia).some((value) => value !== undefined)) {
+      if (amnezia.jmin !== undefined && amnezia.jmax !== undefined && amnezia.jmin > amnezia.jmax) {
+        throw new Error('AmneziaWG jmin 不能大于 jmax')
+      }
+      wireGuardAmnezia = Object.fromEntries(
+        Object.entries(amnezia).filter(([, value]) => value !== undefined),
+      ) as ProxyNode['wireGuardAmnezia']
+    }
+  }
 
   const node: ProxyNode = {
     id: existing?.id ?? newID(),
@@ -507,6 +561,7 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
     wireGuardMTU: mtu,
     wireGuardPersistentKeepalive: keepalive,
     wireGuardDNS: kind === 'wireguard' ? optional(draft.wireGuardDNS) : undefined,
+    wireGuardAmnezia,
     idleSessionCheckInterval,
     idleSessionTimeout,
     minIdleSession,

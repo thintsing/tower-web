@@ -2,7 +2,7 @@
 // each proxy to the shared ProxyNode model, mirroring Tower iOS
 // parseClashYAML semantics (field names, plugin handling, rejections).
 import { parse as parseYAML } from 'yaml'
-import type { MASQUEOptions, ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
+import type { AmneziaWGOptions, MASQUEOptions, ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
 import { isValidTrustTunnelAuthKey, normalizedSNI } from '../models/types'
 import { boolString, mbps, nextNodeID, normalizedHost, normalizedName, normalizedTransport, snellModeValue } from './util'
 
@@ -28,7 +28,7 @@ const CLASH_KINDS: Record<string, ProxyKind> = {
   masque: 'masque',
 }
 
-const AMNEZIA_KEYS = new Set(['jc', 'jmin', 'jmax', 's1', 's2', 'h1', 'h2', 'h3', 'h4'])
+const AMNEZIA_FIELDS = ['jc', 'jmin', 'jmax', 's1', 's2', 's3', 'h1', 'h2', 'h3', 'h4'] as const
 
 export interface ClashParseResult {
   nodes: ProxyNode[]
@@ -69,9 +69,10 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
   const port = Number(str(d['port']))
   if (!rawServer || !Number.isInteger(port) || port < 1 || port > 65535) return undefined
 
-  // AmneziaWG changes the handshake; as plain WireGuard the node would
-  // import cleanly and never connect.
-  if (kind === 'wireguard' && Object.keys(d).some((k) => AMNEZIA_KEYS.has(k))) return undefined
+  // AmneziaWG 用额外握手字段；不认识的 Amnezia 字段不能静默丢掉。
+  const hasAmnezia = kind === 'wireguard' && AMNEZIA_FIELDS.some((key) => d[key] !== undefined)
+  const amnezia = kind === 'wireguard' ? amneziaWGOptions(d) : undefined
+  if (hasAmnezia && !amnezia) return undefined
   // Snell v6 的 mode 必须与服务端一致；未知值拒绝，default 不落库。
   const snellMode = kind === 'snell' ? snellModeValue(str(d['mode'])) : undefined
   if (kind === 'snell' && !snellMode) return undefined
@@ -289,6 +290,7 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
     wireGuardReserved: kind === 'wireguard' ? csv(d['reserved']).join(',') || undefined : undefined,
     wireGuardMTU: kind === 'wireguard' ? intOrUndefined(str(d['mtu'])) : undefined,
     wireGuardDNS: kind === 'wireguard' ? csv(d['dns']).join(',') || undefined : undefined,
+    wireGuardAmnezia: amnezia,
     ssh: kind === 'ssh' ? {
       privateKey: str(d['private-key']),
       privateKeyPassphrase: str(d['private-key-passphrase']),
@@ -487,6 +489,24 @@ function flattenRecord(input: Record<string, unknown>): Record<string, unknown> 
     if (typeof v === 'object' && v !== null && !Array.isArray(v)) continue
     out[k] = v
   }
+  return out
+}
+
+/** AmneziaWG 握手参数；出现非法值或 jmin > jmax 时拒绝。 */
+function amneziaWGOptions(d: Record<string, unknown>): AmneziaWGOptions | undefined {
+  const out: AmneziaWGOptions = {}
+  let present = false
+  for (const key of AMNEZIA_FIELDS) {
+    const raw = str(d[key])
+    if (raw === undefined) continue
+    present = true
+    const value = Number(raw)
+    if (!Number.isInteger(value) || value < 0 || value > 4294967295) return undefined
+    out[key] = value
+  }
+  if (!present) return undefined
+  if (out.jc !== undefined && (out.jc < 1 || out.jc > 128)) return undefined
+  if (out.jmin !== undefined && out.jmax !== undefined && out.jmin > out.jmax) return undefined
   return out
 }
 

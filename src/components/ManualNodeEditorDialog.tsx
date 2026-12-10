@@ -516,6 +516,36 @@ export function ManualNodeEditorDialog({
             <Field label="DNS（可选）">
               <input className="input" placeholder="1.1.1.1" value={draft.wireGuardDNS} onChange={(event) => patch({ wireGuardDNS: event.target.value })} />
             </Field>
+            <Field label="AmneziaWG jc（可选）">
+              <input className="input" type="number" min={1} max={128} value={draft.amneziaJC} onChange={(event) => patch({ amneziaJC: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG jmin（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaJMin} onChange={(event) => patch({ amneziaJMin: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG jmax（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaJMax} onChange={(event) => patch({ amneziaJMax: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG s1（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaS1} onChange={(event) => patch({ amneziaS1: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG s2（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaS2} onChange={(event) => patch({ amneziaS2: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG s3（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaS3} onChange={(event) => patch({ amneziaS3: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG h1（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaH1} onChange={(event) => patch({ amneziaH1: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG h2（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaH2} onChange={(event) => patch({ amneziaH2: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG h3（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaH3} onChange={(event) => patch({ amneziaH3: event.target.value })} />
+            </Field>
+            <Field label="AmneziaWG h4（可选）">
+              <input className="input" type="number" min={0} value={draft.amneziaH4} onChange={(event) => patch({ amneziaH4: event.target.value })} />
+            </Field>
           </div>
         )}
 

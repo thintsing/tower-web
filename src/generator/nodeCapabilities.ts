@@ -185,6 +185,12 @@ export function surfboardNodeSupported(node: ProxyNode): boolean {
   }
 }
 
+/** AmneziaWG 握手参数由 mihomo 1.19.19+ 内核表达；Stash / sing-box / Surge 跳过。 */
+export function amneziaWGSupported(node: ProxyNode, target?: ClientTarget): boolean {
+  if (!node.wireGuardAmnezia) return true
+  return mihomoTarget(target)
+}
+
 function hasShadowTLS(node: ProxyNode): boolean {
   return !!node.shadowTLS || node.plugin === 'shadow-tls'
 }
@@ -330,6 +336,7 @@ export function nodeSupportedForTarget(
     && v2rayPluginSupported(node, target)
     && hysteria2ObfsSupported(node, target)
     && socksTLSSupported(node, target)
+    && amneziaWGSupported(node, target)
     && trustTunnelAuthKeySupported(node, target)
     && (node.kind !== 'ssr' || target !== 'egern' || egernAcceptsShadowsocksR(node))
 }

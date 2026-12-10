@@ -447,6 +447,7 @@ function wireGuardAddresses(node: ProxyNode): string[] {
 /** sing-box 1.11+ 把 WireGuard 写成顶层 endpoints，而不是 outbounds。 */
 function singboxWireGuardEndpoint(node: ProxyNode, name: string): Outbound | undefined {
   if (!singboxWireGuardSupported(node)) return undefined
+  if (!nodeSupportedForTarget(node, 'sing-box')) return undefined
   const peer: Outbound = {
     address: node.server,
     port: node.port,
@@ -473,6 +474,7 @@ function singboxWireGuardEndpoint(node: ProxyNode, name: string): Outbound | und
 /** Hiddify 内嵌的 1.13 使用旧式 WireGuard outbound（local_address / peer_public_key）。 */
 function singboxWireGuardOutbound(node: ProxyNode, name: string): Outbound | undefined {
   if (!singboxWireGuardSupported(node)) return undefined
+  if (!nodeSupportedForTarget(node, 'hiddify')) return undefined
   const outbound: Outbound = {
     type: 'wireguard',
     tag: name,
