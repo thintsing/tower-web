@@ -358,7 +358,7 @@ function main(): void {
     assert.equal(clash.nodes[0].trustTunnel?.clientRandomAuthKey, 'a1b2c3d4')
   })
 
-  check('TrustTunnel 随机认证密钥只写入 Surge 测试版', () => {
+  check('TrustTunnel 随机认证密钥写入 Surge 正式版', () => {
     const base = nodes.find((node) => node.name === 'TT-H2')!
     const node: ProxyNode = {
       ...base,
@@ -366,12 +366,15 @@ function main(): void {
       name: 'TT Auth Key',
       trustTunnel: { quic: false, clientRandomAuthKey: 'a1b2c3d4' },
     }
-    assert.equal(generateSurge([node], scheme).skipped, 1)
+    const surge = generateSurge([node], scheme)
+    assert.equal(surge.skipped, 0)
+    assert.ok(surge.text.includes('client-random-auth-key=a1b2c3d4'))
     const tier1 = generateSurge([node], scheme, { target: 'surge', surgeTier: 1 })
     assert.equal(tier1.skipped, 0)
     assert.ok(tier1.text.includes('client-random-auth-key=a1b2c3d4'))
     assert.equal(clashSkippedCount([node], 'clash-verge'), 1)
-    assert.equal(surgeBetaNodeCount([node]), 1)
+    // 正式版已经能写，不需要再生成 Surge 测试版档位。
+    assert.equal(surgeBetaNodeCount([node]), 0)
     const ipOnly: ProxyNode = { ...node, server: '1.2.3.4', sni: undefined }
     assert.equal(generateSurge([ipOnly], scheme, { target: 'surge', surgeTier: 1 }).skipped, 1)
     const hostnameOnly: ProxyNode = { ...node, sni: undefined }

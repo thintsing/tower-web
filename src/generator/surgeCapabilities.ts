@@ -94,6 +94,5 @@ export function surgeAcceptsTrustTunnelAuthKey(node: ProxyNode): boolean {
 /** tier 3 下能进入 Surge 的节点数；用于发布时判断是否需要生成测试版变体。 */
 export function surgeBetaNodeCount(nodes: ProxyNode[]): number {
   return nodes.filter((node) => surgeAcceptsVLESS(node, 3)
-    || (['vmess', 'trojan'].includes(node.kind) && (node.transport ?? '').toLowerCase() === 'httpupgrade')
-    || (node.kind === 'trusttunnel' && surgeAcceptsTrustTunnelAuthKey(node))).length
+    || (['vmess', 'trojan'].includes(node.kind) && (node.transport ?? '').toLowerCase() === 'httpupgrade')).length
 }

@@ -297,17 +297,17 @@ export function v2rayPluginSupported(node: ProxyNode, target?: ClientTarget): bo
 }
 
 /**
- * 带 client-random-auth-key 的 TrustTunnel 只能由 Surge 测试版完整写出；
- * 其他客户端丢弃密钥后服务器会拒绝连接，因此跳过节点。
+ * 带 client-random-auth-key 的 TrustTunnel 只能由 Surge / Surge Mac 完整写出；
+ * 其他客户端丢弃密钥后服务器会拒绝连接，因此跳过节点。Surge 正式版已支持该字段，
+ * 不再依赖测试版档位。
  */
 export function trustTunnelAuthKeySupported(
   node: ProxyNode,
   target?: ClientTarget,
-  surgeTier?: SurgeTier,
 ): boolean {
   if (node.kind !== 'trusttunnel' || !node.trustTunnel?.clientRandomAuthKey) return true
   if (target !== 'surge' && target !== 'surge-mac') return false
-  return !!surgeTier && surgeAcceptsTrustTunnelAuthKey(node)
+  return surgeAcceptsTrustTunnelAuthKey(node)
 }
 
 /**
@@ -330,7 +330,7 @@ export function nodeSupportedForTarget(
     && v2rayPluginSupported(node, target)
     && hysteria2ObfsSupported(node, target)
     && socksTLSSupported(node, target)
-    && trustTunnelAuthKeySupported(node, target, surgeTier)
+    && trustTunnelAuthKeySupported(node, target)
     && (node.kind !== 'ssr' || target !== 'egern' || egernAcceptsShadowsocksR(node))
 }
 
