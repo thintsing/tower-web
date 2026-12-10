@@ -12,7 +12,7 @@ import {
   normalizedHost,
   normalizedTransport,
   parseEndpoint,
-  snellModeIsDefault,
+  snellModeValue,
 } from './util'
 
 export interface ClientProxyParseResult {
@@ -511,7 +511,10 @@ function parseSnell(
   if (!target) return undefined
   const psk = option(options, 'psk', 'password')
   if (!psk) return undefined
-  if (!snellModeIsDefault(option(options, 'mode'))) return undefined
+  const version = numberOption(options, 'version')
+  const mode = snellModeValue(option(options, 'mode'))
+  if (!mode) return undefined
+  if (mode !== 'default' && version !== 6) return undefined
 
   // Surge 用与 SS 相同的 shadow-tls-* 字段把 Snell 包进 ShadowTLS；
   // 丢掉它们会得到一个连不上服务器的普通 Snell 节点。
@@ -531,7 +534,8 @@ function parseSnell(
 
   const node = makeNode('snell', name, target.host, target.port, raw, sourceID)
   node.password = psk
-  node.version = numberOption(options, 'version')
+  node.version = version
+  node.snellMode = mode === 'default' ? undefined : mode
   node.obfs = option(options, 'obfs')
   node.obfsParam = option(options, 'obfs-host')
   if (shadowTLS) {

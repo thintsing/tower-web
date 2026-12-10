@@ -4,7 +4,7 @@
 import { parse as parseYAML } from 'yaml'
 import type { MASQUEOptions, ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
 import { isValidTrustTunnelAuthKey, normalizedSNI } from '../models/types'
-import { boolString, mbps, nextNodeID, normalizedHost, normalizedName, normalizedTransport, snellModeIsDefault } from './util'
+import { boolString, mbps, nextNodeID, normalizedHost, normalizedName, normalizedTransport, snellModeValue } from './util'
 
 const CLASH_KINDS: Record<string, ProxyKind> = {
   ss: 'ss',
@@ -72,8 +72,11 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
   // AmneziaWG changes the handshake; as plain WireGuard the node would
   // import cleanly and never connect.
   if (kind === 'wireguard' && Object.keys(d).some((k) => AMNEZIA_KEYS.has(k))) return undefined
-  // Snell v6 的 mode 必须与服务端一致；塔台不保存 mode，只接受默认值。
-  if (kind === 'snell' && !snellModeIsDefault(str(d['mode']))) return undefined
+  // Snell v6 的 mode 必须与服务端一致；未知值拒绝，default 不落库。
+  const snellMode = kind === 'snell' ? snellModeValue(str(d['mode'])) : undefined
+  if (kind === 'snell' && !snellMode) return undefined
+  const snellVersion = kind === 'snell' ? intOrUndefined(str(d['version'])) : undefined
+  if (kind === 'snell' && snellMode !== 'default' && snellVersion !== 6) return undefined
   if (kind === 'ssh') {
     const username = str(d['username'])
     const password = str(d['password'])
@@ -263,7 +266,8 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
     protocolParam: str(d['protocol-param']),
     obfs: obfsMode,
     obfsParam: sip003Plugin == null ? obfsHost : undefined,
-    version: intOrUndefined(str(d['version'])),
+    version: snellVersion,
+    snellMode: snellMode === 'default' ? undefined : snellMode,
     congestionControl: str(d['congestion-controller']) ?? str(d['congestion_control']),
     udpRelayMode: str(d['udp-relay-mode']),
     udpRelayEnabled: kind === 'ss' || kind === 'trusttunnel' || kind === 'masque' || shadowTLS != null

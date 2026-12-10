@@ -204,6 +204,7 @@ function surgeNode(node: ProxyNode, name: string, target?: ClientTarget, surgeTi
     case 'snell': {
       const parts = [`${n} = snell, ${server}, ${node.port}`, `psk=${node.password ?? ''}`]
       if (node.version !== undefined) parts.push(`version=${node.version}`)
+      if (node.version === 6 && node.snellMode) parts.push(`mode=${node.snellMode}`)
       if (node.shadowTLS) {
         // Surge 的 shadow-tls-* 字段同样用于 Snell；百分号要转义，
         // 否则 Surge 会把它当成百分号编码。

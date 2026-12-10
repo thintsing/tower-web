@@ -38,10 +38,13 @@ export function boolString(value: string | undefined | null): boolean {
   return ['true', '1', 'yes', 'tls'].includes(value.toLowerCase())
 }
 
-/** Snell v6 `mode` 必须与服务端一致；塔台不保存 mode，只接受默认值或缺省。 */
-export function snellModeIsDefault(value: string | undefined | null): boolean {
+/** Snell v6 `mode`：缺省即 default；未知值返回 undefined。 */
+export function snellModeValue(
+  value: string | undefined | null,
+): 'default' | 'unshaped' | 'unsafe-raw' | undefined {
   const mode = (value ?? '').trim().toLowerCase()
-  return !mode || mode === 'default'
+  if (!mode) return 'default'
+  return mode === 'default' || mode === 'unshaped' || mode === 'unsafe-raw' ? mode : undefined
 }
 
 /**

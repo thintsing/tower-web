@@ -235,6 +235,29 @@ function main(): void {
     assert.equal(switched.plugin, undefined)
   })
 
+  check('Snell v6 mode 往返与版本校验', () => {
+    const snell: ProxyNode = {
+      id: 'manual-snell-mode',
+      kind: 'snell',
+      name: 'Snell v6',
+      server: 'snell.example.com',
+      port: 443,
+      password: 'psk-0123456789ab',
+      version: 6,
+      snellMode: 'unshaped',
+      tls: false,
+      skipCertificateVerification: false,
+      rawURI: '',
+      isManual: true,
+    }
+    const snellRebuilt = buildManualNode(manualDraftFromNode(snell), snell)
+    assert.equal(snellRebuilt.snellMode, 'unshaped')
+    assert.throws(
+      () => buildManualNode({ ...manualDraftFromNode(snell), version: '5' }),
+      /v6/,
+    )
+  })
+
   if (failures) {
     console.error(`\n${failures} 项检查失败`)
     process.exit(1)

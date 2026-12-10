@@ -358,6 +358,9 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
     case 'snell':
       lines.push(`    psk: ${yaml(node.password ?? '')}`)
       if (node.version !== undefined) lines.push(`    version: ${node.version}`)
+      if (node.version === 6 && node.snellMode) {
+        lines.push(`    mode: ${yaml(node.snellMode)}`)
+      }
       if ((node.version ?? 4) >= 3) lines.push('    udp: true')
       if (node.obfs && node.obfs.toLowerCase() !== 'none') {
         lines.push('    obfs-opts:')

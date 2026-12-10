@@ -145,6 +145,8 @@ export interface ProxyNode {
   minIdleSession?: number
   /** Snell protocol version. */
   version?: number
+  /** Snell v6 `mode`; 缺省视为 default，只有非默认值才保存与写出。 */
+  snellMode?: 'default' | 'unshaped' | 'unsafe-raw'
   /** TUIC QUIC tuning. */
   congestionControl?: string
   udpRelayMode?: string

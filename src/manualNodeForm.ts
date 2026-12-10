@@ -1,6 +1,7 @@
 // 自有节点手动表单：把逐协议字段转换回 ProxyNode。
 // 只负责表单数据与校验；不依赖 React，便于自检和后续复用。
 import { isValidTrustTunnelAuthKey, PROXY_KIND_TITLES, type ProxyKind, type ProxyNode, type ShadowTLSOptions } from './models/types'
+import { snellModeValue } from './parser/util'
 import { newID } from './util/browser'
 
 export interface ManualNodeDraft {
@@ -42,6 +43,8 @@ export interface ManualNodeDraft {
   obfs: string
   obfsParam: string
   version: string
+  /** Snell v6 模式；空值表示 default。 */
+  snellMode: string
   congestionControl: string
   udpRelayMode: string
   portHopping: string
@@ -138,6 +141,7 @@ export function emptyManualDraft(kind: ProxyKind = 'ss'): ManualNodeDraft {
     obfs: '',
     obfsParam: '',
     version: '',
+    snellMode: '',
     congestionControl: '',
     udpRelayMode: '',
     portHopping: '',
@@ -223,6 +227,7 @@ export function manualDraftFromNode(node: ProxyNode): ManualNodeDraft {
     obfs: node.obfs ?? '',
     obfsParam: node.obfsParam ?? '',
     version: node.version !== undefined ? String(node.version) : '',
+    snellMode: node.snellMode ?? '',
     congestionControl: node.congestionControl ?? '',
     udpRelayMode: node.udpRelayMode ?? '',
     portHopping: node.portHopping ?? '',
@@ -424,6 +429,15 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
   if (kind === 'snell' && draft.version.trim()) {
     version = numberOrUndefined(draft.version, 'Snell 版本', 1, 6)
   }
+  let snellMode: ProxyNode['snellMode']
+  if (kind === 'snell' && draft.snellMode.trim()) {
+    const mode = snellModeValue(draft.snellMode)
+    if (!mode) throw new Error('Snell 模式只能是 default / unshaped / unsafe-raw')
+    if (mode !== 'default') {
+      if (version !== 6) throw new Error('Snell 非默认模式仅适用于 v6')
+      snellMode = mode
+    }
+  }
   const idleSessionCheckInterval = kind === 'anytls'
     ? numberOrUndefined(draft.idleSessionCheckInterval, 'AnyTLS 会话检查间隔', 0)
     : undefined
@@ -476,6 +490,7 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
     obfs: ['ss', 'ssr', 'hysteria', 'hysteria2', 'snell'].includes(kind) ? optional(draft.obfs) : undefined,
     obfsParam: ['ss', 'ssr', 'hysteria2', 'snell'].includes(kind) ? optional(draft.obfsParam) : undefined,
     version,
+    snellMode,
     congestionControl: kind === 'tuic' ? optional(draft.congestionControl) : undefined,
     udpRelayMode: kind === 'tuic' ? optional(draft.udpRelayMode) : undefined,
     udpRelayEnabled: ['ss', 'trusttunnel'].includes(kind) || kind === 'tuic' ? draft.udpRelayEnabled : undefined,

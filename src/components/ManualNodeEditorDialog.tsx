@@ -250,6 +250,13 @@ export function ManualNodeEditorDialog({
                     ))}
                   </select>
                 </Field>
+                <Field label="v6 模式">
+                  <select className="input" value={draft.snellMode} onChange={(event) => patch({ snellMode: event.target.value })}>
+                    <option value="">默认（default）</option>
+                    <option value="unshaped">unshaped</option>
+                    <option value="unsafe-raw">unsafe-raw</option>
+                  </select>
+                </Field>
                 <Field label="混淆（可选）">
                   <select className="input" value={draft.obfs} onChange={(event) => patch({ obfs: event.target.value })}>
                     <option value="">关闭</option>

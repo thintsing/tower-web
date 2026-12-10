@@ -565,16 +565,30 @@ function main(): void {
     assert.equal(parsed.rejectedLineCount, 1)
   })
 
-  check('Snell v6 非默认 mode 在 Surge / Clash 导入时拒绝', () => {
-    const surge = parse('[Proxy]\nDefault = snell, 1.2.3.4, 443, psk=abc, version=6, mode=default\nImplicit = snell, 1.2.3.5, 443, psk=abc, version=6\n')
-    assert.equal(surge.nodes.length, 2)
+  check('Snell v6 mode：default 省略，非默认保留，未知值拒绝', () => {
+    const surge = parse('[Proxy]\nDefault = snell, 1.2.3.4, 443, psk=abc, version=6, mode=default\nImplicit = snell, 1.2.3.5, 443, psk=abc, version=6\nUnshaped = snell, 1.2.3.6, 443, psk=abc, version=6, mode=unshaped\nUnsafe = snell, 1.2.3.7, 443, psk=abc, version=6, mode=unsafe-raw\n')
+    assert.equal(surge.nodes.length, 4)
     assert.equal(surge.rejectedLineCount, 0)
-    const surgeBad = parse('[Proxy]\nUnshaped = snell, 1.2.3.4, 443, psk=abc, version=6, mode=unshaped\nUnsafe = snell, 1.2.3.5, 443, psk=abc, version=6, mode=unsafe-raw\n')
-    assert.equal(surgeBad.nodes.length, 0)
-    assert.equal(surgeBad.rejectedLineCount, 2)
-    const clashBad = parse('proxies:\n  - name: Snell v6\n    type: snell\n    server: snell.example.com\n    port: 443\n    psk: abc\n    version: 6\n    mode: unshaped\n')
-    assert.equal(clashBad.nodes.length, 0)
-    assert.equal(clashBad.rejectedLineCount, 1)
+    assert.equal(surge.nodes[0].snellMode, undefined)
+    assert.equal(surge.nodes[1].snellMode, undefined)
+    assert.equal(surge.nodes[2].snellMode, 'unshaped')
+    assert.equal(surge.nodes[3].snellMode, 'unsafe-raw')
+
+    const surgeOut = generateSurge([surge.nodes[2]], scheme)
+    assert.equal(surgeOut.skipped, 0)
+    assert.ok(surgeOut.text.includes('mode=unshaped'))
+
+    const clash = parse('proxies:\n  - name: Snell v6\n    type: snell\n    server: snell.example.com\n    port: 443\n    psk: psk-0123456789ab\n    version: 6\n    mode: unshaped\n')
+    assert.equal(clash.nodes.length, 1)
+    assert.equal(clash.nodes[0].snellMode, 'unshaped')
+    const clashOut = generateClashYAML([clash.nodes[0]], scheme, { target: 'flclash' })
+    assert.ok(clashOut.includes('mode: "unshaped"'))
+
+    const bad = parse('proxies:\n  - name: Snell bad\n    type: snell\n    server: snell.example.com\n    port: 443\n    psk: abc\n    version: 6\n    mode: bogus\n')
+    assert.equal(bad.nodes.length, 0)
+    assert.equal(bad.rejectedLineCount, 1)
+    const oldVersion = parse('proxies:\n  - name: Snell v4 mode\n    type: snell\n    server: snell.example.com\n    port: 443\n    psk: abc\n    version: 4\n    mode: unshaped\n')
+    assert.equal(oldVersion.nodes.length, 0)
   })
 
   check('Surge 跳过带 obfs 的 Snell v6', () => {

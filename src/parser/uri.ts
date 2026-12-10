@@ -13,6 +13,7 @@ import {
   normalizedVMessTransport,
   parseEndpoint,
   queryDictionary,
+  snellModeValue,
 } from './util'
 
 export function baseNode(kind: ProxyKind, raw: string, sourceID?: string): ProxyNode {
@@ -630,6 +631,13 @@ function parseStandardURL(raw: string, kind: ProxyKind, sourceID?: string): Prox
     node.obfsParam = query['obfs-password'] ?? query['obfspassword'] ?? query['obfs_password']
     node.upMbps = mbps(query['upmbps'] ?? query['up'])
     node.downMbps = mbps(query['downmbps'] ?? query['down'])
+  }
+  if (kind === 'snell') {
+    node.version = intOrUndefined(query['version'])
+    const mode = snellModeValue(query['mode'])
+    if (!mode) return undefined
+    if (mode !== 'default' && node.version !== 6) return undefined
+    node.snellMode = mode === 'default' ? undefined : mode
   }
   if (kind === 'anytls') {
     node.idleSessionCheckInterval = intOrUndefined(
