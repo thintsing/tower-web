@@ -432,7 +432,7 @@ Dockerfile / docker-compose.yml  容器镜像与本地编排
 | 内容 | 来源 | 许可证 |
 | --- | --- | --- |
 | 领域模型、解析语义、区域数据、项目 Logo | [pengchujin/tower](https://github.com/pengchujin/tower) | MIT |
-| ACL4SSR 规则数据 | [ACL4SSR](https://github.com/ACL4SSR/ACL4SSR/tree/e2f257307bf0ee31921ac948036e942a29a35b35) | CC BY-SA 4.0 |
+| ACL4SSR 规则数据 | [ACL4SSR](https://github.com/ACL4SSR/ACL4SSR/tree/079be51298965266e62a319d2f5770622314fc10) | CC BY-SA 4.0 |
 | 离线 IP 国家 / ASN 库 | [sapics/ip-location-db](https://github.com/sapics/ip-location-db) | PDDL-1.0 |
 | 世界地图 | [world-atlas](https://github.com/topojson/world-atlas) / [Natural Earth](https://www.naturalearthdata.com/) | ISC / public domain |
 | 客户端图标 | 各客户端官方素材 | 商标 / 各自版权 |
