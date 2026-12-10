@@ -31,6 +31,9 @@ server/.tower-write-probe-*
 coverage/
 .kernel-cache/
 _preview/
+test-results/
+playwright-report/
+blob-report/
 
 # logs
 npm-debug.log*
