@@ -40,6 +40,11 @@ export default tseslint.config(
     },
   },
   {
+    // Service Worker 的 self / caches / clients 来自 worker 全局，而不是 window。
+    files: ['public/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+  {
     files: ['scripts/**/*.ts'],
     languageOptions: { globals: { ...globals.node } },
     rules: {

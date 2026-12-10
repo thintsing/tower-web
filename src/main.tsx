@@ -23,3 +23,12 @@ if (DEMO_MODE) enterDemoMode()
 // local 模式只会多发一次 /api/auth-status，行为与原来一致。
 else void initWorkspaceSync()
 createRoot(document.getElementById('root')!).render(<App />)
+
+// 生产构建注册离线外壳；开发模式不注册，避免热更新拿旧缓存。
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // 浏览器禁用 Service Worker（隐私模式等）时不影响正常使用。
+    })
+  })
+}
