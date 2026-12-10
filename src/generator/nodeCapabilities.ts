@@ -75,9 +75,9 @@ export function snellVersionSupported(node: ProxyNode, target?: ClientTarget): b
   if (version >= 6 && obfs && obfs !== 'none') return false
   if (target === 'clash') return version >= 1 && version <= 3
   if (target && MIHOMO_TARGETS.has(target)) {
-    // v6 需要 mihomo 1.19.34；目前只有「Clash」App 1.0.18+ 带上，
-    // 其余内核遇到 version: 6 会整份配置加载失败。
-    const newest = target === 'clash-apple' ? 6 : 5
+    // v6 需要 mihomo 1.19.34：Clash App 1.0.18+、FlClash 0.9.4+、
+    // Clash Party 2.0.5+ 已经带上，其余内核遇到 version: 6 会整份配置加载失败。
+    const newest = ['clash-apple', 'flclash', 'mihomo-party'].includes(target) ? 6 : 5
     if (version < 1 || version > newest) return false
     if (version === 6) {
       // clash.md：v6 没有 HTTP/TLS obfs，PSK 必须是 12–255 字节；

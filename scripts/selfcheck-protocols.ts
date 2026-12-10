@@ -744,11 +744,15 @@ function main(): void {
     assert.equal(clashSkippedCount([snellV5], 'clash'), 1)
     assert.equal(clashSkippedCount([snellV5], 'clash-verge'), 0)
 
-    // Snell v6 只给「Clash」App 1.0.18+（mihomo 1.19.34）；PSK 要 12–255 字节。
+    // Snell v6 给带 mihomo 1.19.34 的客户端：Clash App 1.0.18+、
+    // FlClash 0.9.4+、Clash Party 2.0.5+；PSK 要 12–255 字节。
     const snellV6: ProxyNode = { ...SNELL_V6, id: 'snell-v6', password: 'psk-0123456789ab' }
     assert.equal(clashSkippedCount([snellV6], 'clash-apple'), 0)
+    assert.equal(clashSkippedCount([snellV6], 'flclash'), 0)
+    assert.equal(clashSkippedCount([snellV6], 'mihomo-party'), 0)
     assert.equal(clashSkippedCount([snellV6], 'clash-verge'), 1)
-    assert.equal(clashSkippedCount([snellV6], 'mihomo-party'), 1)
+    assert.equal(clashSkippedCount([snellV6], 'clashmac'), 1)
+    assert.equal(clashSkippedCount([snellV6], 'clash-mi'), 1)
     assert.equal(clashSkippedCount([SNELL_V6], 'clash-apple'), 1, 'v6 短 PSK 必须跳过')
     assert.equal(clashSkippedCount([SNELL_V6_OBFS], 'clash-apple'), 1, 'v6 带 obfs 必须跳过')
     const clashAppV6 = generateClashYAML([snellV6], scheme, { target: 'clash-apple' })
