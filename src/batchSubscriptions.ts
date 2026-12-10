@@ -15,12 +15,20 @@ export interface SubscriptionBatch {
   truncated: number
 }
 
-/** 与 iOS SourceInputDetector 的 HTTP 代理判断保持一致。 */
-function looksLikeHttpProxy(url: URL): boolean {
+/**
+ * 与 iOS SourceInputDetector 的 HTTP 代理判断保持一致。
+ * 裸 `https://host:port` 也是代理节点：订阅总会带 token 路径或 query；
+ * 但带尾部斜杠 `https://host:port/` 仍按订阅地址处理。
+ */
+function looksLikeHttpProxy(url: URL, raw: string): boolean {
+  const trailingSlash = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+\/$/i.test(raw)
+  // JS 的 URL 会把 443 / 80 默认端口归一化为空，必须从原始字符串判断。
+  const explicitPort = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?(?:\[[^\]]+\]|[^/?#:]+):\d+(?:[/?#]|$)/i.test(raw)
   return url.username !== ''
-    || (url.port !== ''
+    || (explicitPort
       && url.pathname === '/'
-      && (url.protocol === 'http:' || url.hash !== ''))
+      && !trailingSlash
+      && (url.protocol === 'http:' || url.hash !== '' || url.search === ''))
 }
 
 export function splitSubscriptionURLs(raw: string): SubscriptionBatch {
@@ -44,7 +52,7 @@ export function splitSubscriptionURLs(raw: string): SubscriptionBatch {
       invalid += 1
       continue
     }
-    if (looksLikeHttpProxy(parsed)) {
+    if (looksLikeHttpProxy(parsed, line)) {
       proxyCount += 1
       continue
     }

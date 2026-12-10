@@ -63,6 +63,21 @@ http://user:pass@proxy.example.com
     assert.equal(batch.proxyCount, 2)
   })
 
+  check('批量订阅：裸 https://host:port 识别为代理节点', () => {
+    const batch = splitSubscriptionURLs(`
+https://proxy.example.com:443
+https://sub.example.com/a?token=one
+https://sub.example.com:2096?token=two
+https://trailing.example.com:8443/
+`)
+    assert.deepEqual(batch.urls, [
+      'https://sub.example.com/a?token=one',
+      'https://sub.example.com:2096?token=two',
+      'https://trailing.example.com:8443/',
+    ])
+    assert.equal(batch.proxyCount, 1)
+  })
+
   check('批量订阅：单次超过上限只保留前 20 条', () => {
     const lines = Array.from({ length: MAX_BATCH_SUBSCRIPTIONS + 3 }, (_, index) =>
       `https://sub.example.com/${index + 1}`)
