@@ -15,6 +15,7 @@ import { surgeBetaNodeCount } from '../src/generator/surgeCapabilities'
 import { generateBase64Subscription } from '../src/generator/base64Sub'
 import { nodeShareText } from '../src/generator/shareLink'
 import { surfboardNodeSupported } from '../src/generator/nodeCapabilities'
+import { analyzeRuleCompatibility } from '../src/generator/compatibility'
 
 let failures = 0
 
@@ -1114,6 +1115,23 @@ proxies:
     }
     assert.ok(generateClashYAML([flagged], scheme, { target: 'pharos' })
       .includes('support-x25519mlkem768: true'))
+  })
+
+  check('进程规则跳过只汇总成一条提示', () => {
+    const loon = CLIENTS.find((client) => client.target === 'loon')
+    assert.ok(loon)
+    const report = analyzeRuleCompatibility(loon, {
+      ...scheme,
+      rules: [
+        { type: 'PROCESS-NAME', value: 'foo.exe', group: '节点选择' },
+        { type: 'PROCESS-NAME', value: 'bar.exe', group: '节点选择' },
+        { type: 'FINAL', value: '', group: '节点选择' },
+      ],
+    }, {})
+    assert.equal(report.skipped, 2)
+    assert.ok(report.note?.includes('PROCESS-NAME'))
+    assert.ok(!report.note?.includes('foo.exe'))
+    assert.ok(!report.note?.includes('bar.exe'))
   })
 
   check('Stash 证书 pin 字段与原生 SS TLS', () => {
