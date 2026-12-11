@@ -48,7 +48,7 @@ export function parseURI(rawValue: string, sourceID?: string): ProxyNode | undef
   if (lower.startsWith('hysteria://') || lower.startsWith('hy://'))
     return parseStandardURL(value, 'hysteria', sourceID)
   if (lower.startsWith('tuic://')) return parseStandardURL(value, 'tuic', sourceID)
-  if (lower.startsWith('wireguard://') || lower.startsWith('wg://'))
+  if (lower.startsWith('wireguard://') || lower.startsWith('wg://') || lower.startsWith('amneziawg://'))
     return parseWireGuardURL(value, sourceID)
   if (lower.startsWith('snell://')) return parseStandardURL(value, 'snell', sourceID)
   if (lower.startsWith('ssh://')) return parseStandardURL(value, 'ssh', sourceID)
@@ -62,9 +62,12 @@ export function parseURI(rawValue: string, sourceID?: string): ProxyNode | undef
 // ---------- WireGuard URL ----------
 
 function parseWireGuardURL(raw: string, sourceID?: string): ProxyNode | undefined {
-  const normalized = raw.toLowerCase().startsWith('wg://')
+  const lower = raw.toLowerCase()
+  const normalized = lower.startsWith('wg://')
     ? 'wireguard://' + raw.slice('wg://'.length)
-    : raw
+    : lower.startsWith('amneziawg://')
+      ? 'wireguard://' + raw.slice('amneziawg://'.length)
+      : raw
   let url: URL
   try {
     url = new URL(normalized)

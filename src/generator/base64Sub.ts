@@ -260,6 +260,11 @@ function nodeURI(
         params.set('keepalive', String(node.wireGuardPersistentKeepalive))
       }
       if (node.wireGuardDNS) params.set('dns', node.wireGuardDNS)
+      // AmneziaWG 的握手参数用同一个 URI 查询串表达，丢掉后节点会退化成普通 WireGuard。
+      for (const key of ['jc', 'jmin', 'jmax', 's1', 's2', 's3', 'h1', 'h2', 'h3', 'h4'] as const) {
+        const value = node.wireGuardAmnezia?.[key]
+        if (value !== undefined) params.set(key, String(value))
+      }
       return `wireguard://${enc(node.wireGuardPrivateKey)}@${server}:${node.port}?${params.toString()}#${name}`
     }
     default:

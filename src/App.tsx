@@ -372,7 +372,7 @@ function AddSourceDialog({
         const clipLines = c.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
         if (clipBatch.urls.length > 0 && clipBatch.urls.length === clipLines.length) {
           setURL((v) => v || c); setMode('url')
-        } else if (/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(c)) {
+        } else if (/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(c)) {
           // 名称用函数式更新：读剪贴板是异步的，闭包里的 name 已经不是最新值。
           setText((v) => v || c); setMode('uri'); setName((v) => v || '单节点')
         }
@@ -414,7 +414,7 @@ function AddSourceDialog({
       setScanNotice('已识别扫码内容，并填入订阅地址。请检查后点击添加。')
       return
     }
-    if (/^(ss|ssr|vmess|vless|trojan|anytls|hysteria2?|hy2?|tuic|wireguard|wg|snell|ssh|socks5?|http|https):\/\/\S+/i.test(trimmed)) {
+    if (/^(ss|ssr|vmess|vless|trojan|anytls|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|snell|ssh|socks5?|http|https):\/\/\S+/i.test(trimmed)) {
       setText(trimmed)
       setName('扫码节点')
       setMode('uri')
@@ -502,7 +502,7 @@ function AddSourceDialog({
           return
         }
       } else if (mode === 'uri') {
-        if (!/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(text.trim()))
+        if (!/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(text.trim()))
           throw new Error('请输入有效的节点 URI（如 ss://、vless:// 等）')
         addSourceFromText(name.trim() || '单节点', text.trim())
         const state = useStore.getState()

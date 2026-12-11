@@ -634,6 +634,26 @@ proxies:
     assert.equal(uri.nodes.length, 1)
     assert.equal(uri.nodes[0].wireGuardAmnezia?.jc, 5)
 
+    // amneziawg:// 链接与 Base64 订阅必须保留全部混淆参数，不能退化成普通 WireGuard。
+    const amnezia = parse('amneziawg://private@wg.example.com:51820?publickey=public&address=10.0.0.2/32&jc=5&jmin=200&jmax=300&s1=10&s2=20&s3=30&h1=1&h2=2&h3=3&h4=4#AWG')
+    assert.equal(amnezia.nodes.length, 1)
+    assert.equal(amnezia.nodes[0].kind, 'wireguard')
+    assert.deepEqual(amnezia.nodes[0].wireGuardAmnezia, {
+      jc: 5, jmin: 200, jmax: 300, s1: 10, s2: 20, s3: 30, h1: 1, h2: 2, h3: 3, h4: 4,
+    })
+
+    const shared = generateBase64Subscription([amnezia.nodes[0]], { target: 'v2box' })
+    // Base64 目标仍按客户端能力跳过 AmneziaWG 节点，不能退化成普通 WireGuard。
+    assert.equal(shared.skipped, 1)
+    const manualShare = nodeShareText({ ...amnezia.nodes[0], rawURI: '', isManual: true })
+    assert.ok(manualShare?.startsWith('wireguard://'))
+    assert.ok(manualShare?.includes('jc=5'))
+    assert.ok(manualShare?.includes('h4=4'))
+    assert.deepEqual(parse(manualShare!).nodes[0].wireGuardAmnezia, amnezia.nodes[0].wireGuardAmnezia)
+    const wrapped = parse(encodeBase64String(manualShare!))
+    assert.equal(wrapped.nodes.length, 1)
+    assert.deepEqual(wrapped.nodes[0].wireGuardAmnezia, amnezia.nodes[0].wireGuardAmnezia)
+
     const badJc = parse('proxies:\n  - name: AWG bad\n    type: wireguard\n    server: wg.example.com\n    port: 51820\n    private-key: p\n    public-key: q\n    jc: 0\n')
     assert.equal(badJc.nodes.length, 0)
     const badRange = parse('proxies:\n  - name: AWG range\n    type: wireguard\n    server: wg.example.com\n    port: 51820\n    private-key: p\n    public-key: q\n    jmin: 300\n    jmax: 200\n')

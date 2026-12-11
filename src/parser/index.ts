@@ -229,6 +229,7 @@ export function parseUserinfoHeader(header: string | undefined | null): Subscrip
 const NODE_SCHEMES = [
   'ss://', 'ssr://', 'vmess://', 'vless://', 'trojan://', 'anytls://',
   'hysteria2://', 'hy2://', 'hysteria://', 'hy://', 'tuic://',
+  'wireguard://', 'wg://', 'amneziawg://',
   'socks5://', 'socks://', 'http://', 'https://',
 ]
 

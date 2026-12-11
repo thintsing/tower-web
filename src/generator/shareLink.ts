@@ -15,7 +15,7 @@ const SHARE_SCHEME: RuleScheme = {
   rules: [{ type: 'FINAL', value: '', group: '节点选择' }],
 }
 
-const URI_RE = /^(ss|ssr|vmess|vless|trojan|anytls|hysteria2?|hy2?|tuic|wireguard|wg|snell|ssh|socks5|http|https):\/\/\S+/i
+const URI_RE = /^(ss|ssr|vmess|vless|trojan|anytls|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|snell|ssh|socks5|http|https):\/\/\S+/i
 
 function reusableURI(node: ProxyNode): string | undefined {
   const uri = node.rawURI?.trim()
