@@ -172,11 +172,10 @@ async function main(): Promise<void> {
     assert.doesNotMatch(singbox.text, /rules\.example\/egern\.yaml/)
   })
   const hiddify = generate('hiddify')
-  check('Hiddify 5.5：远程规则集改用 http_clients', () => {
-    assert.match(hiddify.text, /"http_clients": \[/)
-    assert.match(hiddify.text, /"default_http_client": "tower-rule-set"/)
+  check('Hiddify：不用 1.14 专属 http_clients，下载走代理出站', () => {
+    assert.doesNotMatch(hiddify.text, /"http_clients"/)
     assert.match(hiddify.text, /rules\.example\/rule\.srs/)
-    assert.doesNotMatch(hiddify.text, /"download_detour"/)
+    assert.match(hiddify.text, /"download_detour": "节点选择"/)
   })
 
   // ---------- 规则集快照 → 远程引用 ----------
