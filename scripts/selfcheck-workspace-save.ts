@@ -12,12 +12,15 @@ import {
   shouldShowUnsavedBanner,
 } from '../src/workspaceSaveNotice'
 import {
+  COMPRESSED_STORAGE_PREFIX,
+  createPersistStorage,
   createSafeStorage,
   describeStorageFull,
   getStorageFullSerial,
   isStorageFull,
   measureStorage,
   onStorageFullChange,
+  storageNeedsCompaction,
 } from '../src/util/localStore'
 
 let failures = 0
@@ -100,6 +103,7 @@ check('local 与 server 模式的存储满文案不同', () => {
   assert.match(serverText, /仍会同步到服务器/)
   assert.match(serverText, /刷新后可从服务器恢复/)
   assert.doesNotMatch(serverText, /刷新后会丢失/)
+  assert.match(serverText, /固化快照/)
   assert.notEqual(localText, serverText)
 })
 
@@ -132,6 +136,74 @@ check('存储满提示可给出占用估算与最重的项', () => {
   const text = describeStorageFull('server', usage)
   assert.match(text, /本机 localStorage 已用约/)
   assert.match(text, /tower-web-history/)
+})
+
+check('大工作区压缩持久化：可往返、跳过重复写入、兼容旧数据', () => {
+  const map = new Map<string, string>()
+  let writes = 0
+  const persist = createPersistStorage(() => ({
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => { writes += 1; map.set(key, value) },
+    removeItem: (key: string) => { map.delete(key) },
+  }))
+  const rules = Array.from({ length: 2_000 }, (_, index) => `DOMAIN-SUFFIX,example${index}.com,节点选择`)
+  const raw = JSON.stringify({ rules, note: '工作区' })
+  persist.setItem('tower-web-state', raw)
+
+  const stored = map.get('tower-web-state') ?? ''
+  assert.ok(stored.startsWith(COMPRESSED_STORAGE_PREFIX), '大值应压缩写入')
+  assert.ok(stored.length < raw.length, '压缩后应更小')
+  assert.equal(persist.getItem('tower-web-state'), raw)
+
+  const writesAfterFirst = writes
+  persist.setItem('tower-web-state', raw)
+  assert.equal(writes, writesAfterFirst, '内容未变不应重复写入')
+
+  // 旧版未压缩的 JSON 仍按原文读取。
+  const legacyMap = new Map([['tower-web-state', raw]])
+  const legacy = createPersistStorage(() => ({
+    getItem: (key: string) => legacyMap.get(key) ?? null,
+    setItem: (key: string, value: string) => { legacyMap.set(key, value) },
+    removeItem: (key: string) => { legacyMap.delete(key) },
+  }))
+  assert.equal(legacy.getItem('tower-web-state'), raw)
+
+  // 小值不压缩，避免无意义的前缀与解压开销。
+  const smallMap = new Map<string, string>()
+  const small = createPersistStorage(() => ({
+    getItem: (key: string) => smallMap.get(key) ?? null,
+    setItem: (key: string, value: string) => { smallMap.set(key, value) },
+    removeItem: (key: string) => { smallMap.delete(key) },
+  }))
+  small.setItem('tower-sub-url', 'https://example.com/sub')
+  assert.equal(smallMap.get('tower-sub-url'), 'https://example.com/sub')
+
+  // 旧版未压缩的大值需要启动时重写；压缩后的值不再重复处理。
+  assert.equal(storageNeedsCompaction('tower-web-state', legacy), true)
+  assert.equal(storageNeedsCompaction('tower-web-state', { getItem: () => stored }), false)
+  assert.equal(storageNeedsCompaction('tower-sub-url', small), false)
+})
+
+check('配额失败时先删旧键再重试压缩写入', () => {
+  const map = new Map<string, string>()
+  let failOnce = true
+  const persist = createPersistStorage(() => ({
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (failOnce) {
+        failOnce = false
+        const error = new Error('quota')
+        error.name = 'QuotaExceededError'
+        throw error
+      }
+      map.set(key, value)
+    },
+    removeItem: (key: string) => { map.delete(key) },
+  }))
+  const raw = JSON.stringify({ rules: Array.from({ length: 1_000 }, (_, index) => `DOMAIN,example${index}.com,节点选择`) })
+  persist.setItem('tower-web-state', raw)
+  assert.equal(isStorageFull(), false)
+  assert.equal(persist.getItem('tower-web-state'), raw)
 })
 
 check('配额连续失败每次都重新通知，不是只在状态翻转时通知', () => {

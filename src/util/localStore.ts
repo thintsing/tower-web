@@ -1,7 +1,11 @@
 // localStorage 包装：配额满时不能让异常从状态更新里抛出。
 // zustand 的 persist 默认直接用 localStorage，setItem 抛 QuotaExceededError
 // 时会从每个 set() 调用里冒出来，导致刷新订阅/切换开关直接失败。
+import * as LZStringModule from 'lz-string'
 import { formatBytes } from '../workspaceSize'
+
+// lz-string 仍是 UMD/CJS 包：Node ESM 下拿不到命名导出，统一从 default 取。
+const LZString = (LZStringModule as unknown as { default?: typeof LZStringModule }).default ?? LZStringModule
 
 export interface KeyValueStorage {
   getItem(name: string): string | null
@@ -87,6 +91,84 @@ function defaultIsQuotaError(error: unknown): boolean {
     || code === 1014
 }
 
+/** 压缩后字符串的前缀；旧版未压缩的 JSON 仍然按原文读取。 */
+export const COMPRESSED_STORAGE_PREFIX = 'tower-lz:'
+/** 小值压缩收益有限，阈值以下直接原样写入。 */
+const COMPRESS_MIN_LENGTH = 16 * 1024
+
+/**
+ * 工作区持久化专用存储：大 JSON 先压缩，内容未变的重复 set() 直接跳过。
+ * 测速等高频更新不改变持久化字段，跳过后不会再反复写几 MB 的 localStorage。
+ */
+export function createPersistStorage(
+  resolve: () => KeyValueStorage | null,
+  isQuotaError: (error: unknown) => boolean = defaultIsQuotaError,
+): KeyValueStorage {
+  const safe = createSafeStorage(resolve, isQuotaError)
+  let lastKey = ''
+  let lastRaw = ''
+  const resetMemo = () => {
+    lastKey = ''
+    lastRaw = ''
+  }
+  return {
+    getItem(name) {
+      const raw = safe.getItem(name)
+      if (raw == null) return null
+      if (!raw.startsWith(COMPRESSED_STORAGE_PREFIX)) return raw
+      try {
+        return LZString.decompressFromUTF16(raw.slice(COMPRESSED_STORAGE_PREFIX.length))
+      } catch {
+        return null
+      }
+    },
+    setItem(name, value) {
+      if (name === lastKey && value === lastRaw) return
+      let encoded = value
+      if (value.length >= COMPRESS_MIN_LENGTH) {
+        try {
+          const compressed = LZString.compressToUTF16(value)
+          if (compressed.length < value.length) encoded = COMPRESSED_STORAGE_PREFIX + compressed
+        } catch {
+          // 压缩失败时退回原文，至少保证数据能写进去。
+          encoded = value
+        }
+      }
+      safe.setItem(name, encoded)
+      if (isStorageFull()) {
+        // 旧值与新值同时占额度时可能超限；先删旧键再写一次压缩后的内容。
+        safe.removeItem(name)
+        safe.setItem(name, encoded)
+      }
+      if (!isStorageFull()) {
+        lastKey = name
+        lastRaw = value
+      }
+    },
+    removeItem(name) {
+      safe.removeItem(name)
+      if (name === lastKey) resetMemo()
+    },
+  }
+}
+
+/**
+ * 旧版本可能把大 JSON 原样写在 localStorage 里；启动时据此主动重写一次压缩格式，
+ * 让已经接近配额的浏览器立刻释放空间。
+ */
+export function storageNeedsCompaction(
+  name: string,
+  storage: Pick<KeyValueStorage, 'getItem'> | null = browserStorage(),
+): boolean {
+  if (!storage) return false
+  try {
+    const raw = storage.getItem(name)
+    return !!raw && raw.length >= COMPRESS_MIN_LENGTH && !raw.startsWith(COMPRESSED_STORAGE_PREFIX)
+  } catch {
+    return false
+  }
+}
+
 export function browserStorage(): KeyValueStorage | null {
   try {
     return typeof window === 'undefined' ? null : window.localStorage
@@ -148,10 +230,10 @@ export function describeStorageFull(
     ? mode === 'server'
     : mode === 'server' && context.state === 'online'
   const base = synced
-    ? '浏览器本地缓存已满：改动仍会同步到服务器，刷新后可从服务器恢复；仅本机离线时可能显示旧缓存。建议清理不需要的本机备份历史。'
+    ? '浏览器本地缓存已满：改动仍会同步到服务器，刷新后可从服务器恢复；仅本机离线时可能显示旧缓存。可清理不需要的固化快照，或在服务器模式下清除本机缓存后重新载入。'
     : mode === 'server'
-      ? '浏览器本地缓存已满：当前改动尚未同步到服务器，刷新页面可能丢失。请先恢复同步，或到「导出」页保存备份后再清理不需要的数据。'
-      : '浏览器本地缓存已满：当前修改只保留在内存中，刷新后会丢失。请到「导出」页保存备份，再清理不需要的订阅或规则方案。'
+      ? '浏览器本地缓存已满：当前改动尚未同步到服务器，刷新页面可能丢失。请先恢复同步，或到「导出」页保存备份后再清理固化快照等占用较大的数据。'
+      : '浏览器本地缓存已满：当前修改只保留在内存中，刷新后会丢失。请到「导出」页保存备份，再清理不需要的固化快照、规则集或订阅。'
   if (!usage || usage.totalBytes <= 0) return base
   const top = usage.top.length
     ? `占用最大：${usage.top.map((item) => `${item.key}约 ${formatBytes(item.bytes)}`).join('、')}。`

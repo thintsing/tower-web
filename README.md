@@ -284,7 +284,7 @@ docker run -d --name tower-web -p 8787:8787 -v tower-data:/app/data \
 
 ## 数据与隐私
 
-- 默认本地模式：订阅源、解析后的节点、规则方案/规则集、当前方案选择和导出偏好保存在浏览器 localStorage（`tower-web-state`）；每台电脑或每个浏览器 profile 独立。服务器模式：这些工作区数据（含 Tailscale Auth Key）改为保存在 `TOWER_DATA_DIR/workspace.json`，同样包含节点凭据，按敏感文件保护。
+- 默认本地模式：订阅源、解析后的节点、规则方案/规则集、当前方案选择和导出偏好保存在浏览器 localStorage（`tower-web-state`）；每台电脑或每个浏览器 profile 独立。服务器模式：这些工作区数据（含 Tailscale Auth Key）改为保存在 `TOWER_DATA_DIR/workspace.json`，同样包含节点凭据，按敏感文件保护。工作区在 localStorage 中会压缩保存，内容未变时不会重复写盘。
 - 已发布订阅（生成好的客户端配置文本）保存在 `server/subscriptions.json`，局域网设置与访问密钥保存在 `server/settings.json`（Docker 下为 `/app/data/`，可用 `TOWER_DATA_DIR` 改路径），均已加入 `.gitignore`；**不要提交包含真实机场节点、密码或 token 的文件**。
 - 测速由本机 TCP / ICMP 完成；IP 国家 / ASN 查询使用随包离线数据库；二维码的生成、识别和相机画面都不离开本机。
 - Tailscale Auth Key 在本地模式单独保存在本机 localStorage，不进入备份；服务器模式随工作区保存在服务端并存进首页快照。下载或发布配置时会写入支持的客户端。
@@ -418,6 +418,13 @@ Dockerfile / docker-compose.yml  容器镜像与本地编排
 ```
 
 ## 版本更新
+
+### v0.5.2（2026-12-14）
+
+- 工作区持久化改用压缩存储：大 JSON 先压缩再写入 localStorage；内容未变时跳过重复写盘，测速不再反复写几 MB。
+- 启动时自动把旧版未压缩的大缓存重写为压缩格式；配额失败会先删旧键再重试。
+- 存储满提示改为建议清理固化快照或清除本机缓存，不再指向不存在的备份历史。
+- 新增压缩持久化自检与「刷新后仍保留本机节点」E2E 用例。
 
 ### v0.5.1（2026-12-11）
 

@@ -114,6 +114,15 @@ test('手动创建 Shadowsocks 节点后进入自有节点列表与导出池', a
   await expect(page.getByText('当前没有启用的节点：请先在「订阅管理」添加订阅、自有节点或启用节点。')).toHaveCount(0)
 })
 
+test('刷新页面后仍保留本机自有节点', async ({ page }) => {
+  await page.goto('/')
+  await createManualSSNode(page, 'E2E 持久化')
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '自有节点' })).toBeVisible()
+  await expect(page.getByText('E2E 持久化', { exact: true })).toBeVisible()
+})
+
 test('订阅页搜索能过滤自有节点并给出空状态', async ({ page }) => {
   await page.goto('/')
   await createManualSSNode(page, 'E2E 搜索节点')

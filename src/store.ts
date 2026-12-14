@@ -16,7 +16,7 @@ import { mergeUsage, parse, parseUserinfoHeader } from './parser'
 import { apiFetch } from './util/apiAuth'
 import { nodeTransportCapability } from './generator/nodeCapabilities'
 import { newID } from './util/browser'
-import { browserStorage, createSafeStorage } from './util/localStore'
+import { browserStorage, createPersistStorage, storageNeedsCompaction } from './util/localStore'
 import { isWorkspaceReadOnly } from './util/workspaceLock'
 import { WORKSPACE_STATE_KEYS } from './workspaceKeys'
 import { DEMO_MODE, STORE_KEY } from './demo/demoMode'
@@ -1318,7 +1318,8 @@ export const useStore = create<Store>()(
       // 示例模式使用独立命名空间，避免虚构节点混进真实工作区。
       name: STORE_KEY,
       // 配额满时只标记状态、不抛出：否则每个 set() 都会让界面操作失败。
-      storage: createJSONStorage(() => createSafeStorage(browserStorage)),
+      // 大工作区压缩后写入；内容未变的重复 set() 会跳过写盘。
+      storage: createJSONStorage(() => createPersistStorage(browserStorage)),
       partialize: persistedSnapshot,
       // 旧版本快照可能缺少 excludedNodeKeys / isEnabled，必须在这里补齐，
       // 否则渲染和刷新会读到 undefined 直接抛错。
@@ -1367,6 +1368,11 @@ export const useStore = create<Store>()(
     },
   ),
 )
+
+if (typeof window !== 'undefined' && storageNeedsCompaction(STORE_KEY)) {
+  // 旧版存的是未压缩的大 JSON：启动后主动重写一次，立即释放配额。
+  queueMicrotask(() => useStore.setState({}))
+}
 
 /** 旧快照没有 isEnabled 字段的订阅按启用处理。 */
 export function isSourceEnabled(source: SubscriptionSource): boolean {
