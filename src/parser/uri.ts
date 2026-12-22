@@ -6,7 +6,9 @@ import {
   csvValues,
   decodeBase64String,
   mbps,
+  mieruPortRangeStart,
   nextNodeID,
+  normalizeMieruOptions,
   normalizedHost,
   normalizedName,
   normalizedTransport,
@@ -50,6 +52,7 @@ export function parseURI(rawValue: string, sourceID?: string): ProxyNode | undef
   if (lower.startsWith('tuic://')) return parseStandardURL(value, 'tuic', sourceID)
   if (lower.startsWith('wireguard://') || lower.startsWith('wg://') || lower.startsWith('amneziawg://'))
     return parseWireGuardURL(value, sourceID)
+  if (lower.startsWith('mierus://')) return parseMieruURI(value, sourceID)
   if (lower.startsWith('snell://')) return parseStandardURL(value, 'snell', sourceID)
   if (lower.startsWith('ssh://')) return parseStandardURL(value, 'ssh', sourceID)
   if (lower.startsWith('socks5://') || lower.startsWith('socks://'))
@@ -57,6 +60,71 @@ export function parseURI(rawValue: string, sourceID?: string): ProxyNode | undef
   if (lower.startsWith('http://') || lower.startsWith('https://'))
     return parseShadowrocketHTTPURL(value, sourceID) ?? parseStandardURL(value, 'http', sourceID)
   return undefined
+}
+
+// ---------- mieru share link ----------
+
+/** mieru 的简单分享链接：`mierus://user:pass@host?port=…&protocol=…`。 */
+function parseMieruURI(raw: string, sourceID?: string): ProxyNode | undefined {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return undefined
+  }
+  const rawHost = url.hostname
+  if (!rawHost) return undefined
+  const server = normalizedHost(rawHost)
+  const ports = url.searchParams.getAll('port')
+  const protocols = url.searchParams.getAll('protocol').map((item) => item.toUpperCase())
+  if (!ports.length || ports.length !== protocols.length) return undefined
+  if (protocols.some((item) => item !== 'TCP' && item !== 'UDP')) return undefined
+  // 服务器监听所有绑定，取一条即可；TCP 优先，因为 Loon 只支持 TCP。
+  const index = protocols.includes('TCP') ? protocols.indexOf('TCP') : 0
+  const binding = (ports[index] ?? '').trim()
+  const range = binding.includes('-') ? binding : undefined
+  let port: number | undefined
+  if (range) {
+    port = mieruPortRangeStart(range)
+  } else if (/^\d+$/.test(binding)) {
+    const value = Number(binding)
+    if (value >= 1 && value <= 65535) port = value
+  }
+  if (port === undefined) return undefined
+  const single = (key: string): string | undefined | null => {
+    const found = url.searchParams.getAll(key)
+    if (found.length > 1) return null
+    return found[0] ?? ''
+  }
+  const multiplexing = single('multiplexing')
+  const handshake = single('handshake-mode')
+  const pattern = single('traffic-pattern')
+  const mtu = single('mtu')
+  if (multiplexing === null || handshake === null || pattern === null || mtu === null) return undefined
+  if (mtu) {
+    if (!/^\d+$/.test(mtu) || Number(mtu) < 1280 || Number(mtu) > 1400) return undefined
+  }
+  const options = normalizeMieruOptions({
+    transport: protocols[index],
+    portRange: range,
+    multiplexing,
+    handshakeMode: handshake,
+    trafficPattern: pattern,
+  })
+  if (!options) return undefined
+  const username = url.username ? safeDecode(url.username) : undefined
+  const password = url.password ? safeDecode(url.password) : undefined
+  if (!username || !password) return undefined
+  const fragment = url.hash ? safeDecode(url.hash.slice(1)) : undefined
+  const name = fragment || url.searchParams.get('profile') || undefined
+  const node = baseNode('mieru', raw, sourceID)
+  node.name = normalizedName(name, `mieru · ${server}`)
+  node.server = server
+  node.port = port
+  node.username = username
+  node.password = password
+  node.mieru = options
+  return node
 }
 
 // ---------- WireGuard URL ----------
@@ -549,6 +617,9 @@ function parseStandardURL(raw: string, kind: ProxyKind, sourceID?: string): Prox
   }
 
   const security = (query['security'] ?? query['tls'] ?? '').toLowerCase()
+  // Trojan 在塔台模型里始终是 TLS；显式的 security=none 是明文服务端（h2c gRPC
+  // 或 TLS 终止代理后面），导入成 TLS 节点后看起来正常但永远连不上，直接拒绝。
+  if (kind === 'trojan' && query['security']?.toLowerCase() === 'none') return undefined
   const realityPublicKey = query['pbk']
   const carriesReality =
     security === 'reality' || (kind === 'vless' && !!realityPublicKey)

@@ -320,7 +320,7 @@ check('sing-box 规则集的 domain 与 ip_cidr 拆成 OR 规则而不是 AND', 
 })
 
 // ---------- 6. Hiddify WireGuard 服务端字段 ----------
-check('Hiddify 旧式 WireGuard outbound 带 server / server_port', () => {
+check('Hiddify 5.5.5 WireGuard 写在顶层 endpoints', () => {
   const wg: ProxyNode = {
     ...base, id: 'wg', kind: 'wireguard', name: 'WG', server: 'wg.example.com', port: 51820,
     wireGuardPrivateKey: 'private', wireGuardPublicKey: 'public', wireGuardIPv4: '10.0.0.2',
@@ -329,13 +329,18 @@ check('Hiddify 旧式 WireGuard outbound 带 server / server_port', () => {
   const hiddify = CLIENTS.find((client) => client.target === 'hiddify')!
   const parsed = JSON.parse(generateConfig(hiddify, [wg], SCHEME, { contentMode: 'full' }).text) as {
     outbounds: Record<string, unknown>[]
+    endpoints?: Record<string, unknown>[]
   }
-  const outbound = parsed.outbounds.find((item) => item.type === 'wireguard')
-  assert.ok(outbound)
-  assert.equal(outbound.server, 'wg.example.com')
-  assert.equal(outbound.server_port, 51820)
-  assert.deepEqual(outbound.local_address, ['10.0.0.2/32'])
-  assert.equal(outbound.peer_public_key, 'public')
+  const endpoint = parsed.endpoints?.find((item) => item.type === 'wireguard')
+  assert.ok(endpoint)
+  assert.deepEqual(endpoint.address, ['10.0.0.2/32'])
+  assert.equal(endpoint.private_key, 'private')
+  const peer = (endpoint.peers as Record<string, unknown>[])[0]
+  assert.equal(peer.address, 'wg.example.com')
+  assert.equal(peer.port, 51820)
+  assert.equal(peer.public_key, 'public')
+  assert.deepEqual(peer.reserved, [1, 2, 3])
+  assert.ok(!parsed.outbounds.some((item) => item.type === 'wireguard'))
 })
 
 // ---------- 7. Surge Hysteria 2 Salamander / 端口跳跃 ----------
@@ -433,7 +438,8 @@ FINAL,SS1
   assert.equal(hy2.downMbps, 200)
   const tu2 = byName(round.reparsed, 'TU1')
   assert.equal(tu2.uuid, '11111111-2222-3333-4444-555555555555')
-  assert.equal(tu2.alpn, 'h3')
+  // 单独 h3 是 Surge 对 TUIC / Hysteria 2 的默认值，导出时省略。
+  assert.equal(tu2.alpn, undefined)
   const wg2 = byName(round.reparsed, 'WG1')
   assert.equal(wg2.wireGuardIPv6, 'fd00::2')
   assert.equal(wg2.wireGuardReserved, '1,2,3')
@@ -808,6 +814,24 @@ check('Stash 未填 Auth Key 时仍写 tailscale 节点，并提示客户端内�
   assert.ok(withoutKey.notes.some((note) => note.includes('auth-key 可省略')))
   const withKey = applyTailnets(profile, 'clash', 'full', [{ connection, authKey: 'tskey-auth-test' }])
   assert.match(withKey.text, /auth-key: "?tskey-auth-test"?/)
+})
+
+check('Loon 3.5.4 写出 tailscale 节点与路由规则，无 Auth Key 不提示', () => {
+  const connection = {
+    id: 'ts-loon', name: '家里', subnets: ['192.168.50.0/24'], magicDNSSuffix: 'tail1234.ts.net', isEnabled: true,
+  }
+  const profile = '[General]\n\n[Proxy]\nA = Shadowsocks, 1.2.3.4, 443, aes-256-gcm, "p"\n\n[Proxy Group]\nG = select, DIRECT\n\n[Rule]\nFINAL,G\n'
+  const result = applyTailnets(profile, 'loon', 'full', [{ connection }])
+  assert.match(result.text, /家里 = tailscale,hostname=/)
+  assert.match(result.text, /accept-routes=true/)
+  assert.doesNotMatch(result.text, /auth-key=/)
+  assert.ok(result.text.includes('DOMAIN-SUFFIX,tail1234.ts.net,家里'))
+  assert.ok(result.text.includes('IP-CIDR,100.64.0.0/10,家里,no-resolve'))
+  assert.ok(result.text.includes('IP-CIDR,192.168.50.0/24,家里,no-resolve'))
+  assert.ok(result.text.indexOf('DOMAIN-SUFFIX,tail1234.ts.net,家里') < result.text.indexOf('FINAL,G'))
+  assert.equal(result.notes.length, 0)
+  const withKey = applyTailnets(profile, 'loon', 'full', [{ connection, authKey: 'tskey-auth-loon' }])
+  assert.match(withKey.text, /auth-key="tskey-auth-loon"/)
 })
 
 // ---------- 11b. 只读模式：逐类调用写入口，工作区与 Auth Key 缓存都不变 ----------

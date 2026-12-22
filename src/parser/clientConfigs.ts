@@ -9,6 +9,7 @@ import { isValidTrustTunnelAuthKey, PROXY_KIND_TITLES } from '../models/types'
 import { baseNode } from './uri'
 import {
   boolString,
+  normalizeMieruOptions,
   normalizedHost,
   normalizedTransport,
   parseEndpoint,
@@ -231,6 +232,9 @@ function applyTransport(node: ProxyNode, options: Record<string, string>): void 
   if (transport === 'grpc') {
     node.path = option(options, 'grpc-service-name', 'service-name', 'servicename') ?? node.path
   }
+  if (transport === 'xhttp') {
+    node.transportMode = option(options, 'xhttp-mode') ?? node.transportMode
+  }
 }
 
 function applyUDP(node: ProxyNode, options: Record<string, string>): void {
@@ -239,13 +243,18 @@ function applyUDP(node: ProxyNode, options: Record<string, string>): void {
 }
 
 function applyReality(node: ProxyNode, options: Record<string, string>): void {
-  const publicKey = option(options, 'reality-base64-pubkey', 'reality-public-key', 'pbk')
+  // Loon 3.5.4 写裸 public-key / short-id / tls-profile；Surge / QuanX 用各自别名。
+  const publicKey = option(options, 'reality-base64-pubkey', 'reality-public-key', 'pbk', 'public-key')
   if (publicKey) {
     node.realityPublicKey = publicKey
     node.tls = true
   }
-  const shortID = option(options, 'reality-hex-shortid', 'reality-short-id', 'sid')
+  const shortID = option(options, 'reality-hex-shortid', 'reality-short-id', 'sid', 'short-id')
   if (shortID) node.realityShortID = shortID
+  const profile = option(options, 'tls-profile')
+  if (profile && !node.fingerprint) {
+    node.fingerprint = profile.toLowerCase() === 'safari-ios18' ? 'safari' : profile
+  }
 }
 
 function parseSSR(
@@ -356,6 +365,22 @@ function parseVLESS(
   node.uuid = uuid
   node.flow = option(options, 'flow')
   node.vlessEncryption = option(options, 'encryption')
+  // Loon 3.5.4 把 VLESS Encryption 拆成 encryption-mode / -rtt / -public-keys / -padding。
+  if (!node.vlessEncryption) {
+    const mode = option(options, 'encryption-mode')
+    const rtt = option(options, 'encryption-rtt')
+    const keys = option(options, 'encryption-public-keys')
+    if (mode && rtt && keys) {
+      const padding = option(options, 'encryption-padding')
+      node.vlessEncryption = [
+        'mlkem768x25519plus',
+        mode,
+        rtt,
+        ...(padding ? [padding] : []),
+        keys,
+      ].join('.')
+    }
+  }
   if (node.vlessEncryption?.toLowerCase() === 'none') node.vlessEncryption = undefined
   applyTLS(node, options)
   applyTransport(node, options)
@@ -546,6 +571,32 @@ function parseSnell(
   return node
 }
 
+/** Loon 3.5.4 的 mieru 行：`name = mieru, host, port, "user", "pass", udp=true, …`（仅 TCP）。 */
+function parseMieru(
+  name: string,
+  fields: string[],
+  options: Record<string, string>,
+  raw: string,
+  sourceID?: string,
+): ProxyNode | undefined {
+  const target = hostPort(fields)
+  if (!target) return undefined
+  const username = positional(fields, 3)
+  const password = positional(fields, 4)
+  if (!username || !password) return undefined
+  const mieru = normalizeMieruOptions({
+    transport: option(options, 'transport') ?? 'TCP',
+    trafficPattern: option(options, 'traffic-pattern'),
+  })
+  if (!mieru) return undefined
+  const node = makeNode('mieru', name, target.host, target.port, raw, sourceID)
+  node.username = username
+  node.password = password
+  node.mieru = mieru
+  applyUDP(node, options)
+  return node
+}
+
 function parseAnnTLS(
   name: string,
   fields: string[],
@@ -561,6 +612,7 @@ function parseAnnTLS(
   node.password = password
   node.tls = true
   applyTLS(node, options)
+  applyReality(node, options)
   node.tls = true
   node.idleSessionCheckInterval = numberOption(options, 'idle-session-check-interval')
   node.idleSessionTimeout = numberOption(options, 'idle-session-timeout')
@@ -856,6 +908,9 @@ function parseProxyLine(
   if (type === 'anytls') {
     return parseAnnTLS(name, fields, options, raw, sourceID)
   }
+  if (type === 'mieru') {
+    return parseMieru(name, fields, options, raw, sourceID)
+  }
   if (type === 'trust-tunnel' || type === 'trusttunnel') {
     return parseTrustTunnel(name, fields, options, raw, sourceID)
   }
@@ -1001,6 +1056,20 @@ function parseQuanXLine(raw: string, sourceID?: string): ProxyNode | undefined {
     node.username = option(options, 'username')
     node.password = option(options, 'password')
     tlsParts(node)
+    applyUDP(node, options)
+    return node
+  }
+
+  if (type === 'mieru') {
+    const username = option(options, 'username')
+    const password = option(options, 'password')
+    if (!username || !password) return undefined
+    const mieru = normalizeMieruOptions({ transport: 'TCP' })
+    if (!mieru) return undefined
+    const node = make('mieru')
+    node.username = username
+    node.password = password
+    node.mieru = mieru
     applyUDP(node, options)
     return node
   }

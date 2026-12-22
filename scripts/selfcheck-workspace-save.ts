@@ -13,6 +13,7 @@ import {
 } from '../src/workspaceSaveNotice'
 import {
   COMPRESSED_STORAGE_PREFIX,
+  createCompressedJSONStorage,
   createPersistStorage,
   createSafeStorage,
   describeStorageFull,
@@ -182,6 +183,42 @@ check('大工作区压缩持久化：可往返、跳过重复写入、兼容旧�
   assert.equal(storageNeedsCompaction('tower-web-state', legacy), true)
   assert.equal(storageNeedsCompaction('tower-web-state', { getItem: () => stored }), false)
   assert.equal(storageNeedsCompaction('tower-sub-url', small), false)
+})
+
+check('持久化 JSON 存储：字段引用未变时跳过序列化与写盘', () => {
+  const map = new Map<string, string>()
+  let writes = 0
+  let serializations = 0
+  type Snapshot = { field?: { toJSON: () => unknown }; flag?: boolean }
+  const storage = createCompressedJSONStorage<Snapshot>(() => ({
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => { writes += 1; map.set(key, value) },
+    removeItem: (key: string) => { map.delete(key) },
+  }))
+  const serializable = { toJSON: () => { serializations += 1; return { value: 1 } } }
+  storage.setItem('tower-web-state', { state: { field: serializable, flag: false }, version: 0 })
+  assert.equal(writes, 1)
+  assert.equal(serializations, 1)
+  assert.equal(storage.getItem('tower-web-state')?.state.flag, false)
+
+  // 运行时状态变化（测速结果等）只换外层 state 对象，持久化字段引用不变：应跳过。
+  storage.setItem('tower-web-state', { state: { field: serializable, flag: false }, version: 0 })
+  assert.equal(writes, 1)
+  assert.equal(serializations, 1)
+
+  // 真正改动了持久化字段才重新序列化。
+  storage.setItem('tower-web-state', { state: { field: serializable, flag: true }, version: 0 })
+  assert.equal(writes, 2)
+  assert.equal(serializations, 2)
+  assert.equal(storage.getItem('tower-web-state')?.state.flag, true)
+
+  // 版本变化也算变化；removeItem 后缓存清空，下一次同内容也会重写。
+  storage.setItem('tower-web-state', { state: { field: serializable, flag: true }, version: 1 })
+  assert.equal(writes, 3)
+  storage.removeItem('tower-web-state')
+  assert.equal(storage.getItem('tower-web-state'), null)
+  storage.setItem('tower-web-state', { state: { field: serializable, flag: true }, version: 1 })
+  assert.equal(writes, 4)
 })
 
 check('配额失败时先删旧键再重试压缩写入', () => {

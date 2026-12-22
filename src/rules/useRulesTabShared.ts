@@ -41,7 +41,6 @@ export interface RulesTabShared {
   setFlash: (message: string) => void
   flash: string
   preferRuleSets: boolean
-  latencyByNodeId: Record<string, number | null>
   ruleSetVersionHistory: boolean
   hostedBaseURL: string | undefined
 }
@@ -56,7 +55,7 @@ export function useRulesTabShared(): RulesTabShared {
   const setPolicy = useStore((s) => s.setPolicy)
   const showGroupEmoji = useStore((s) => s.showGroupEmoji)
   const preferRuleSets = useStore((s) => s.preferRuleSets)
-  const latencyByNodeId = useStore((s) => s.latencyByNodeId)
+  // 测速结果只在规则工具里按需读取（见 RulesToolsCard），避免批量测速时整页重渲染。
   const ruleSetVersionHistory = useStore((s) => s.ruleSetVersionHistory)
   const scheme = useScheme()
   const net = useNetworkInfo()
@@ -108,7 +107,7 @@ export function useRulesTabShared(): RulesTabShared {
     selectedSchemeID, setScheme, policySelections, setPolicy, showGroupEmoji,
     readOnly, workspaceMode, scheme, customScheme, customSchemes, addCustomScheme,
     removeCustomScheme, selectedMeta, allMetas, builtinForCustom, enabledForRules,
-    makeEditableScheme, setFlash, flash, preferRuleSets, latencyByNodeId,
+    makeEditableScheme, setFlash, flash, preferRuleSets,
     ruleSetVersionHistory, hostedBaseURL,
   }
 }

@@ -215,6 +215,7 @@ const TAILNET_TARGET_VARIANTS: ClientTarget[] = [
   'mihomo-party',
   'clash-mi',
   'surge-mac',
+  'loon',
   'karing',
   'egern',
   'hiddify',
@@ -984,7 +985,7 @@ export function ExportTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
           + '请检查节点 / 规则方案后重试；缺失载体的客户端会收到 406。',
         )
       }
-      // Stash / Surge Mac 的 Tailscale 写法与同格式其他客户端不同；Karing、
+      // Stash / Surge Mac / Loon 的 Tailscale 写法与同格式其他客户端不同；Karing、
       // Egern、Hiddify 不支持，需要不带 Tailscale 的变体。
       const targets: Partial<Record<ClientTarget | 'surfboard', string>> = {}
       // 仅节点目标变体也会在下面提前加入 Surfboard，所以先声明。

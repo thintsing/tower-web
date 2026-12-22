@@ -56,7 +56,6 @@ export function CheckTab({
   const sources = useStore((s) => s.sources)
   const errors = useStore((s) => s.errors)
   const policySelections = useStore((s) => s.policySelections)
-  const latencyByNodeId = useStore((s) => s.latencyByNodeId)
   const localRuleSets = useStore((s) => s.localRuleSets)
   const preferRuleSets = useStore((s) => s.preferRuleSets)
   const showGroupEmoji = useStore((s) => s.showGroupEmoji)
@@ -304,7 +303,6 @@ export function CheckTab({
           scheme={scheme}
           nodes={enabledForRules}
           policySelections={policySelections}
-          latencyByNodeId={latencyByNodeId}
           localRuleSets={localRuleSets}
           ruleSetExclusions={ruleSetExclusions}
           preferRuleSets={preferRuleSets}

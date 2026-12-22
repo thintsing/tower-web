@@ -15,6 +15,7 @@ import {
 import { readRuleSetHistory, type RuleSetHistory } from '../rules/ruleSetHistory'
 import { analyzeDuplicateCleanup, type DuplicateCleanupPlan } from '../rules/duplicateCleanup'
 import { listSchemeExclusions } from '../rules/ruleSetExclusions'
+import { useStore } from '../store'
 import { useWorkspaceStatus } from '../workspaceSync'
 import { READONLY_NOTE } from '../util/readOnlyUi'
 import { groupDisplayName } from './GroupIcon'
@@ -66,7 +67,6 @@ interface DiagnosisPanelProps {
   scheme?: RuleScheme
   nodes: ProxyNode[]
   policySelections: Record<string, string>
-  latencyByNodeId: Record<string, number | null>
   localRuleSets: LocalRuleSet[]
   /** 只读规则集的本地屏蔽表；命中解释与检查必须和导出使用同一份。 */
   ruleSetExclusions: RuleSetExclusionTable
@@ -102,7 +102,6 @@ export function DiagnosisPanel({
   scheme,
   nodes,
   policySelections,
-  latencyByNodeId,
   localRuleSets,
   ruleSetExclusions,
   preferRuleSets,
@@ -144,16 +143,18 @@ export function DiagnosisPanel({
   const cleanupDialog = useRef<HTMLDialogElement>(null)
   const readOnly = useWorkspaceStatus().readOnly
 
+  // 不在编译阶段订阅测速结果：诊断是单次查询，测速完成一个节点就重编译
+  // 整份方案（并连带重跑 lint）会让后台测速时的诊断页明显卡顿。
   const compiled = useMemo(
     () => (scheme
-      ? compileScheme({ scheme, nodes, policySelections, latencyByNodeId, localRuleSets, ruleSetExclusions, hostedBaseURL })
+      ? compileScheme({ scheme, nodes, policySelections, latencyByNodeId: {}, localRuleSets, ruleSetExclusions, hostedBaseURL })
       : null),
-    [scheme, nodes, policySelections, latencyByNodeId, localRuleSets, ruleSetExclusions, hostedBaseURL],
+    [scheme, nodes, policySelections, localRuleSets, ruleSetExclusions, hostedBaseURL],
   )
 
   const result = useMemo(() => {
     if (!compiled || !submitted) return null
-    return explainWith(compiled, submitted)
+    return explainWith({ ...compiled, latencyByNodeId: useStore.getState().latencyByNodeId }, submitted)
   }, [compiled, submitted])
 
   // 诊断数据只在用户真正查询后才计算，避免首屏就把 5000 条规则的全部检查跑一遍。

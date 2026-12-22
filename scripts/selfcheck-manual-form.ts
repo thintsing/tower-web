@@ -284,6 +284,28 @@ function main(): void {
     )
   })
 
+  check('mieru 表单生成、校验与回填', () => {
+    const draft = {
+      ...emptyManualDraft('mieru'),
+      server: 'mieru.example.com',
+      port: '2012',
+      username: 'mu',
+      secret: 'mp',
+      mieruTransport: 'UDP' as const,
+    }
+    const node = buildManualNode(draft)
+    assert.equal(node.kind, 'mieru')
+    assert.equal(node.username, 'mu')
+    assert.equal(node.password, 'mp')
+    assert.equal(node.mieru?.transport, 'UDP')
+    const rebuilt = buildManualNode(manualDraftFromNode(node), node)
+    assert.equal(rebuilt.mieru?.transport, 'UDP')
+    const edited = buildManualNode({ ...manualDraftFromNode(node), secret: 'new-pass' }, node)
+    assert.equal(edited.password, 'new-pass')
+    assert.throws(() => buildManualNode({ ...draft, username: '' }), /用户名/)
+    assert.throws(() => buildManualNode({ ...draft, secret: '' }), /密码/)
+  })
+
   if (failures) {
     console.error(`\n${failures} 项检查失败`)
     process.exit(1)

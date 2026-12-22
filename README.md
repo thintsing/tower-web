@@ -11,7 +11,7 @@
 [![CI](https://github.com/thintsing/tower-web/actions/workflows/ci.yml/badge.svg)](https://github.com/thintsing/tower-web/actions/workflows/ci.yml)
 [![Docker](https://github.com/thintsing/tower-web/actions/workflows/docker.yml/badge.svg)](https://github.com/thintsing/tower-web/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1e7b4f?style=flat-square)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D20.19-339933?style=flat-square)](https://nodejs.org/)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.12-339933?style=flat-square)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/react-19-61DAFB?style=flat-square)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/vite-7-646CFF?style=flat-square)](https://vite.dev/)
 
@@ -46,8 +46,8 @@
 ## 功能
 
 - **订阅与节点**：支持订阅 URL、Base64、Clash YAML、Surge / Loon / Quantumult X 配置、sing-box endpoint JSON 和单节点 URI；支持批量添加、刷新、停用、节点排除、搜索、订阅公告、已用 / 剩余流量和到期日展示。并发刷新同一订阅时以最后一次为准，同一 URL 共享请求、同一 host 排队，批量刷新会显示完成进度。
-- **协议**：Shadowsocks / SSR / VMess / VLESS / Trojan / Hysteria / Hysteria 2 / TUIC / WireGuard（含 AmneziaWG 握手参数） / AnyTLS / Snell / SOCKS5 / HTTP / SSH / TrustTunnel / MASQUE；按客户端能力自动跳过无法表达的节点。ShadowTLS、SIP003 `v2ray-plugin`、SS cipher 白名单、Snell 版本 / v6 `mode`、VLESS 版本限制和 Stash 证书 pin 都会按目标客户端校验。
-- **自有节点**：可从链接、配置文本、文件导入，也可逐协议手动新建 / 编辑；MASQUE 可导入 mihomo 密钥 CONNECT-IP、sing-box basic CONNECT-IP 与 Surge 方言，导出现在只写 mihomo 与 Surge（basic 需要 sing-box 1.15；独立 sing-box MT 1.14 与 Hiddify 5.5.5 的 sing-box 1.13 暂不写）；WireGuard 表单可填写 AmneziaWG 的 jc / jmin / jmax / s1–s3 / h1–h4，仅确认支持的新版 mihomo 目标会导出，分享链接会保留全部参数并兼容 `amneziawg://` 导入。节点不随订阅刷新，可单独启用、停用、改名、删除和标记地区。
+- **协议**：Shadowsocks / SSR / VMess / VLESS / Trojan / Hysteria / Hysteria 2 / TUIC / WireGuard（含 AmneziaWG 握手参数） / AnyTLS / Snell / SOCKS5 / HTTP / SSH / TrustTunnel / MASQUE / mieru；按客户端能力自动跳过无法表达的节点。ShadowTLS、SIP003 `v2ray-plugin`、SS cipher 白名单、Snell 版本 / v6 `mode`、VLESS 版本限制和 Stash 证书 pin 都会按目标客户端校验。显式 `security=none` 的明文 Trojan 链接导入时拒绝并计数。
+- **自有节点**：可从链接、配置文本、文件导入，也可逐协议手动新建 / 编辑；MASQUE 可导入 mihomo 密钥 CONNECT-IP、sing-box basic CONNECT-IP 与 Surge 方言，导出现在只写 mihomo 与 Surge（basic 需要 sing-box 1.15；独立 sing-box MT 1.14 与 Hiddify 5.5.5 的 sing-box 1.13 暂不写）；WireGuard 表单可填写 AmneziaWG 的 jc / jmin / jmax / s1–s3 / h1–h4，仅确认支持的新版 mihomo 目标会导出，分享链接会保留全部参数并兼容 `amneziawg://` 导入。mieru 可填写用户名、密码与 TCP / UDP 传输（Loon、QuanX 只支持 TCP），也支持从 mihomo / Stash YAML 与 `mierus://` 链接导入。节点不随订阅刷新，可单独启用、停用、改名、删除和标记地区。
 - **测速与健康**：本机 TCP / ICMP 测速；订阅页汇总正常、异常、未测节点，可重测失败节点，并在节点详情显示来源、地区、ASN 网络组织和 TLS 信息。
 - **分布地图**：按四档延迟（≤100 / ≤200 / ≤350 / >350ms）给国家着色；支持按钮 / Ctrl+滚轮缩放、放大后拖动、低倍率地区聚合圆点、地区清单、地图上的全部测速按钮，以及选中地区节点列表内的一键分享。
 - **规则方案**：内置 ACL4SSR 与 Loyalsoldier 规则集；支持粘贴、文件或 URL 导入 INI、Clash / mihomo、Surge、Egern 和 sing-box 方案，也可一键导入 Self-Configuration 预设。外部方案里的规则集引用会按实际内容判断 domain / ipcidr / classical，缺少 behavior 的 provider 不会在导出后退回 classical。策略组可新建、删除、改名、按节点名正则建组、改类型、编辑候选、调整匹配顺序；导入来源方案支持全文编辑，复制自内置方案后还可恢复初始规则。条件组（Surge `subnet` / Egern `conditional`）和同方言标量参数会原样写回，其他客户端退回默认策略；Surge 策略组的 `category` 会随方案导入导出（iOS 5.23+ / Mac 6.10+），mihomo `load-balance` 的 `strategy` / `hash-key` 会随方案保留，开启 IPv6 时 mihomo 系 DNS 段写 `dns.ipv6: true`。
@@ -56,7 +56,7 @@
 - **规则集**：内置 ACL4SSR 快照与 871 个在线列表；支持本地 / 在线规则集、刷新、暂停、跨客户端引用或展开。开启「优先引用规则集」后，经典列表会自动压成 mihomo / Stash 的 MRS 与 sing-box / Hiddify 的 SRS 二进制规则集，表达不了的类型保持逐条内联；sing-box DNS 投影会额外引用同一列表的 domain-only SRS。sing-box / Hiddify 的 `GEOIP` 会写成塔台托管的国家 CIDR 规则集（服务端从随包离线国家表生成 SRS），`IP-ASN` 同理从离线 ASN 表展开成 CIDR 规则集，`LAN` / `PRIVATE` 使用内核内置的私有地址字段；离线表里没有的代码返回零规则 SRS，客户端仍能正常下载，只是这条规则永不命中，不会反复报下载失败。
 - **固化与屏蔽**：内置 ACL4SSR 方案可「更新并固化」到上游同一 commit 的 INI 与全部列表（任一列表失败整次放弃，原厂快照始终保留）；固化历史保留原厂 + 最近 2 版，可在方案页「回退至此版」，只改本机与同步工作区，不会回滚已导出的客户端配置。固化后的内置方案在规则页显示为「只读」规则集，可按条目「屏蔽 / 解除屏蔽」并「撤销上次屏蔽 / 解除」；被屏蔽条目标记为「已屏蔽 N 条 · 仅编译期生效」，刷新或回退快照后屏蔽仍生效。
 - **DNS 与 ECS**：普通 / 国内 / 远程 DNS，跟随方案 / 标准保护 / 严格保护；mihomo 和 sing-box 使用纯节点解析组、DNS 投影与中国子网（ECS）。GEOIP / Surge IP 规则会补 `no-resolve`，仅在 DNS 已走代理时释放末尾 GEOIP 的该选项。
-- **导出与分享**：一次生成 7 种载体，按客户端设置完整配置 / 仅节点、地区 / 协议筛选、排序和命名；支持代理集合、Tailscale 内网（Stash 可留空 Auth Key，在客户端内完成认证）、二维码和 `clash://` / `surge://` 一键导入。Surge 测试版按构建号分档返回 VLESS / VLESS Encryption / HTTPUpgrade；Anywhere 声明 `X-Anywhere-Format: ajson/1` 时会拿到保留跳过证书校验节点的 AJSON。发布后的订阅链接还提供 `content=nodes` 仅节点地址，不重新发布也能给客户端单独下发节点；「所有客户端链接」可一次复制 18 个客户端的完整配置 / 仅节点地址。当前方案的规则也能在导出页单独导出为 `.list` / `.yaml` / `.json` 文件。发布前可「预检发布变体」，查看各载体、Surge 档位、Anywhere AJSON 与仅节点变体的大小和失败原因；规则导出卡片还能按客户端展开规则白名单与跳过原因。发布后可「巡检全部变体」，逐个检查完整配置、仅节点、Surge 档位与 Anywhere AJSON 的真实响应；已导入方案缺少 behavior 时可「重新探测规则集类型」。
+- **导出与分享**：一次生成 7 种载体，按客户端设置完整配置 / 仅节点、地区 / 协议筛选、排序和命名；支持代理集合、Tailscale 内网（Stash 与 Loon 可留空 Auth Key 在客户端内认证）、二维码和 `clash://` / `surge://` 一键导入。Surge 测试版按构建号分档返回 VLESS / VLESS Encryption / HTTPUpgrade；Anywhere 声明 `X-Anywhere-Format: ajson/1` 时会拿到保留跳过证书校验节点的 AJSON。发布后的订阅链接还提供 `content=nodes` 仅节点地址，不重新发布也能给客户端单独下发节点；「所有客户端链接」可一次复制 18 个客户端的完整配置 / 仅节点地址。当前方案的规则也能在导出页单独导出为 `.list` / `.yaml` / `.json` 文件。发布前可「预检发布变体」，查看各载体、Surge 档位、Anywhere AJSON 与仅节点变体的大小和失败原因；规则导出卡片还能按客户端展开规则白名单与跳过原因。发布后可「巡检全部变体」，逐个检查完整配置、仅节点、Surge 档位与 Anywhere AJSON 的真实响应；已导入方案缺少 behavior 时可「重新探测规则集类型」。
 - **局域网与访问密钥**：可关闭局域网访问；也可生成管理 API 密钥，局域网页面用 `?key=` 打开一次后自动记住。订阅、一次性分享和托管规则集仍是独立凭证。
 - **服务器版（可选）**：`TOWER_MODE=server` 时订阅源、节点、规则方案 / 规则集、当前方案选择和 Tailscale（含 Auth Key）保存在服务端 `workspace.json`，任何设备打开都是同一份工作区；服务端离线时只读，多设备并发按版本号检测并提示重新载入。
 - **备份**：导出 / 恢复本机 JSON；覆盖恢复前自动保存，本机保留最近 3 份版本；支持一键重置所有本机配置。
@@ -80,7 +80,11 @@
 - mihomo 的 ECS 需要较新内核并支持 `#代理组` DNS 后缀；sing-box 的 ECS 需要官方 1.14+；Hiddify 5.5.5 仍基于 sing-box 1.13，不写 ECS 提示。
 - Surge 的仅节点输出是纯 `policy-path` 列表；Quantumult X 的仅节点作为 `server_remote` 资源导入；sing-box MT 完整配置提供「规则判定 / 全局代理 / 直接连接」三种模式。
 - Loon 3.5.3+ 支持 `DOMAIN-WILDCARD`：`*.example.com` 会写成排除 apex 的逻辑规则，其他 glob 原样写出；Reality 节点的指纹映射为 Loon 的 `tls-profile`（chrome / safari-ios18）。
+- Loon 3.5.4+ 导出 gRPC、XHTTP、VLESS Encryption、Snell v4 / v5 与 Hysteria 2 Gecko；TLS 节点统一写 `sni`，Tailscale 写成 `tailscale` 节点并把内网规则放到 `[Rule]` 最前。
+- Egern 2.22+ 导出 XHTTP、HTTPUpgrade、VLESS Encryption 与 Snell v6；Snell v4 / v5 带 TLS obfs 的节点会被跳过并计数。
+- Surge iOS 6.1+ / Mac 6.13+ 为 TLS-over-TCP 节点写 `client-fingerprint`（Chromium 系映射 `chromium-155`，Safari / iOS 映射 `apple-26`）；Hysteria 2 / TUIC 只保留可经 QUIC 协商的 ALPN（单独 `h3` 省略）；Surfboard 支持 Snell v6（PSK 12–255 字节）。
 - Egern 2.21+ 可导出 ShadowsocksR，仅限流加密白名单和 Egern 支持的 protocol / obfs 组合；不支持的组合仍会跳过并计数。
+- mieru 导出到 mihomo 系与 Stash；Loon 仅 TCP、Quantumult X 仅纯 TCP 且拒绝带 `traffic-pattern` 的节点；其他客户端跳过。分享链接使用 `mierus://`，可无损往返。
 - sing-box / Hiddify 暂不导出 MASQUE：`masque-client` endpoint 需要 sing-box 1.15，独立 sing-box MT 仍是 1.14、Hiddify 5.5.5 仍是 sing-box 1.13，写入未知 endpoint 会导致整份配置加载失败；现在跳过并计数。
 - Snell v6 的 `mode` 支持缺省 / `default`、`unshaped`、`unsafe-raw`；非默认 mode 必须是 v6，未知值导入时拒绝并计数。带 `obfs` 的 v6 节点在 Surge 导出时跳过（v6 不支持 obfs）。
 - TrustTunnel 的 `client-random-auth-key` 写入 Surge / Surge Mac 正式版，且节点必须能发送 SNI；其他客户端会跳过该节点，避免丢掉密钥后无法连接。手动节点与 Surge / Clash 配置导入均可填写。
@@ -92,7 +96,7 @@
 
 ## 快速开始
 
-要求 Node.js >= 20.19，推荐使用 `.nvmrc` 指定的 Node 22。
+要求 Node.js >= 22.12，推荐使用 `.nvmrc` 指定的 Node 24。
 
 ```bash
 git clone https://github.com/thintsing/tower-web.git
@@ -263,7 +267,7 @@ docker run -d --name tower-web -p 8787:8787 -v tower-data:/app/data \
 - 每次写入前服务端保留上一版 `workspace.json.bak`；启动时主文件解析失败会改名为 `workspace.json.broken-<时间戳>`，优先用可解析的 `.bak` 恢复（版本可能回退一版，客户端轮询会自己拉到最新）；`.bak` 也不可用时才返回明确的 `workspace_corrupt`，不会当成空工作区。
 - 设备偏好（导出目标、隐藏客户端、排序、Emoji、测速模式、地图状态、高级区展开等）仍留在本机 localStorage，不跨设备同步；Tailscale Auth Key 属于工作区，会保存在服务端。
 - 同一个 `TOWER_DATA_DIR` 只支持一个服务进程。两个进程同时写会各自按内存里的版本号覆盖同一个 `workspace.json`，实测会静默丢失更新；需要多副本时请为每个实例使用独立数据目录。
-- 上游更新检查：服务器模式启动后按间隔检查 ACL4SSR 内置方案（已固化的比快照 commit/blob，未固化的比构建时 pin `e2f2573`）。结果只写 `TOWER_DATA_DIR/upstream-status.json`，**不写工作区**，所以检查不会让版本号 +1、也不会唤醒其他设备；只提示，不自动固化。默认每天一次，失败后至少隔 6 小时再试，重启后先等 5 分钟。可用 `TOWER_UPSTREAM_CHECK=off` 关闭，`TOWER_UPSTREAM_CHECK_INTERVAL_MS` / `TOWER_UPSTREAM_CHECK_INITIAL_DELAY_MS` 调整间隔与启动延迟；规则页也可「立即检查一次」。
+- 上游更新检查：服务器模式启动后按间隔检查 ACL4SSR 内置方案（已固化的比快照 commit/blob，未固化的比构建时 pin `01a41f9`）。结果只写 `TOWER_DATA_DIR/upstream-status.json`，**不写工作区**，所以检查不会让版本号 +1、也不会唤醒其他设备；只提示，不自动固化。默认每天一次，失败后至少隔 6 小时再试，重启后先等 5 分钟。可用 `TOWER_UPSTREAM_CHECK=off` 关闭，`TOWER_UPSTREAM_CHECK_INTERVAL_MS` / `TOWER_UPSTREAM_CHECK_INITIAL_DELAY_MS` 调整间隔与启动延迟；规则页也可「立即检查一次」。
 
 ## 数据存在哪里（服务端 vs 浏览器）
 
@@ -298,7 +302,7 @@ docker run -d --name tower-web -p 8787:8787 -v tower-data:/app/data \
 | `npm start` | 生产模式运行 `server/index.mjs` |
 | `npm run lint` | ESLint 检查（含 react-hooks 规则） |
 | `npm run typecheck:scripts` | 对 `scripts/` 与 `server/` 做类型检查（基线工具，存量错误待逐步收敛） |
-| `npm run test:e2e` | 本地 Playwright 冒烟测试（自动启动 Vite，不接入 CI） |
+| `npm run test:e2e` | 本地 Playwright 冒烟与 PWA 生产构建测试（自动启动 Vite / preview，不接入 CI） |
 | `npm run test:e2e:install` | 首次运行前安装 Playwright Chromium |
 | `npm run selfcheck:kernels` | 用真实 sing-box / mihomo 内核校验生成的配置 |
 | `npm run selfcheck:clients` | 校验各客户端配置结构 |
@@ -365,7 +369,7 @@ selfcheck:workspace-overwrite 覆盖恢复不丢未保存改动
 selfcheck:yaml        Clash YAML 结构
 ```
 
-自检只使用虚构示例数据。GitHub Actions 会在 Node 22 上构建、运行 ESLint 并执行全部 46 项自检；`package.json` 与 `.github/workflows/ci.yml` 的清单逐条对齐。`selfcheck:kernels` 会下载固定版本的 sing-box / mihomo 真实校验生成产物（Linux 上自动取二进制；其他平台用 `SING_BOX_BIN` / `MIHOMO_BIN` 指定，否则跳过；GitHub Actions 下两个内核缺一即失败）。
+自检只使用虚构示例数据。GitHub Actions 会在 Node 24 上构建、运行 ESLint 并执行全部 46 项自检；`package.json` 与 `.github/workflows/ci.yml` 的清单逐条对齐。`selfcheck:kernels` 会下载固定版本的 sing-box / mihomo 真实校验生成产物（Linux 上自动取二进制；其他平台用 `SING_BOX_BIN` / `MIHOMO_BIN` 指定，否则跳过；GitHub Actions 下两个内核缺一即失败）。
 
 </details>
 
@@ -376,9 +380,9 @@ selfcheck:yaml        Clash YAML 结构
 - 不能部署到 GitHub Pages，需要 Node 运行环境；公网部署必须额外加安全层。
 - 订阅解析对 Surge / Loon / Quantumult X 节点段的覆盖：
   - Surge `[Proxy]`：Shadowsocks（simple-obfs / ShadowTLS）、ShadowsocksR、VMess（TLS / WebSocket）、VLESS、Trojan（TLS / WebSocket）、Hysteria2（Salamander / gecko 密码、端口跳跃）、TUIC v5（`tuic-v5`）、WireGuard（`[WireGuard <name>]`，单 peer）、HTTP / HTTPS、SOCKS5、Snell、SSH（密码登录）、AnyTLS、TrustTunnel、MASQUE。
-  - Loon `[Proxy]`：Shadowsocks（simple-obfs / ShadowTLS）、ShadowsocksR、VMess、VLESS、Trojan、Hysteria2、WireGuard（单 peer）、HTTP / HTTPS、SOCKS5。
+  - Loon `[Proxy]`：Shadowsocks（simple-obfs / ShadowTLS）、ShadowsocksR、VMess、VLESS、Trojan、Hysteria2、WireGuard（单 peer）、HTTP / HTTPS、SOCKS5、AnyTLS、Snell（v4 / v5）、mieru（TCP）。
   - Quantumult X `[server_local]`：Shadowsocks（simple-obfs / over-tls / v2ray-plugin ws、wss）、ShadowsocksR、VMess、VLESS（含 REALITY 与 flow）、Trojan（含 wss / REALITY）、HTTP、SOCKS5（含 over-tls）。
-- 仍不支持的节点段：Loon 的 TUIC / SSH / Snell / MASQUE / TrustTunnel / AnyTLS；Quantumult X 的 Hysteria2 / TUIC / WireGuard / Snell / SSH / AnyTLS / TrustTunnel / MASQUE（这些客户端本身没有对应节点语法）；Surge TUIC v4 的 `token` 模式；Surge / Loon WireGuard 多 peer 配置（内部模型只保存一个 peer，整节会跳过）；Quantumult X 的 `tls13` 等握手展示字段。Surge SSH 的 Keystore 私钥引用只记录密码登录，无法导入实际私钥。
+- 仍不支持的节点段：Loon 的 Snell v4/v5 之外的版本、TUIC / SSH / MASQUE / TrustTunnel / mieru UDP；Quantumult X 的 Hysteria2 / TUIC / WireGuard / Snell / SSH / AnyTLS / TrustTunnel / MASQUE / mieru UDP 或带 `traffic-pattern` 的 mieru（这些客户端本身没有对应节点语法）；Surge TUIC v4 的 `token` 模式；Surge / Loon WireGuard 多 peer 配置（内部模型只保存一个 peer，整节会跳过）；Quantumult X 的 `tls13` 等握手展示字段。Surge SSH 的 Keystore 私钥引用只记录密码登录，无法导入实际私钥。
 - 手动编辑 SSH 节点时表单只保留密码登录；导入时携带的私钥和口令不会回填到表单，保存后会丢失，请重新导入。
 - SSR、部分协议和部分规则类型只在支持它的客户端保留，导出页会列出跳过项。
 - AmneziaWG 的握手参数只导出到已确认支持新版 mihomo 内核的目标（Clash Verge、Clash Party、FlClash、Clash Mi、Clash、ClashMac）；Stash、Surge、sing-box、Hiddify 会跳过该节点，Pharos 与 Karing 因内核版本未能确认也暂不写入，普通 WireGuard 不受影响。
@@ -419,6 +423,19 @@ Dockerfile / docker-compose.yml  容器镜像与本地编排
 
 ## 版本更新
 
+### v0.5.3（2026-12-22）
+
+- 运行环境升级到 Node ≥ 22.12（CI 使用 Node 24）；升级依赖并修复全部已知安全漏洞（`npm audit` 0）。
+- 上游 2026-12-05 至 2026-12-19 功能同步：
+  - Surge：Hysteria2 / TUIC 仅保留 QUIC ALPN；iOS 6.1 / Mac 6.13 写 `client-fingerprint`；Surfboard 支持 Snell v6。
+  - Loon 3.5.4：gRPC / XHTTP、VLESS Encryption、Snell v4 / v5、Hysteria2 Gecko、AnyTLS、Reality、mieru（TCP）与 Tailscale 节点；TLS 节点改用 `sni`。
+  - Egern 2.22：XHTTP、HTTPUpgrade、VLESS Encryption、Snell v6 与 obfs / udp_relay 修正。
+  - 新增 mieru 协议：Clash / `mierus://` 导入、mihomo / Stash / Loon / QuanX 导出、分享链接与手动表单。
+  - Hiddify 5.5.5 的 WireGuard 改用顶层 `endpoints`；ACL4SSR 数据与 INI 同步到 `01a41f9`。
+- 新增 PWA 生产构建 E2E（Service Worker 注册、缓存与离线刷新）；Loon 配置导出后可回环导入（XHTTP、VLESS Encryption、Reality、mieru）。
+- 性能优化：测速期间规则页 / 诊断页不再重编译方案，订阅卡片按订阅粒度更新，地图重绘限频，测速队列查询保持 O(1)；持久化字段引用未变时跳过序列化与写盘。
+- 修复 Loon 默认 TCP Trojan 被传输限制误伤、Loon 导入丢失部分字段、mieru 编辑密码被旧值覆盖等问题。
+
 ### v0.5.2（2026-12-14）
 
 - 工作区持久化改用压缩存储：大 JSON 先压缩再写入 localStorage；内容未变时跳过重复写盘，测速不再反复写几 MB。
@@ -453,7 +470,7 @@ Dockerfile / docker-compose.yml  容器镜像与本地编排
 | 内容 | 来源 | 许可证 |
 | --- | --- | --- |
 | 领域模型、解析语义、区域数据、项目 Logo | [pengchujin/tower](https://github.com/pengchujin/tower) | MIT |
-| ACL4SSR 规则数据 | [ACL4SSR](https://github.com/ACL4SSR/ACL4SSR/tree/079be51298965266e62a319d2f5770622314fc10) | CC BY-SA 4.0 |
+| ACL4SSR 规则数据 | [ACL4SSR](https://github.com/ACL4SSR/ACL4SSR/tree/01a41f92463f6386676138b85c161e7998c0c495) | CC BY-SA 4.0 |
 | 离线 IP 国家 / ASN 库 | [sapics/ip-location-db](https://github.com/sapics/ip-location-db) | PDDL-1.0 |
 | 世界地图 | [world-atlas](https://github.com/topojson/world-atlas) / [Natural Earth](https://www.naturalearthdata.com/) | ISC / public domain |
 | 客户端图标 | 各客户端官方素材 | 商标 / 各自版权 |

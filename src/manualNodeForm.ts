@@ -73,6 +73,8 @@ export interface ManualNodeDraft {
   amneziaH4: string
   quic: boolean
   trustTunnelAuthKey: string
+  /** mieru 传输协议：TCP 或 UDP；Loon / QuanX 只支持 TCP。 */
+  mieruTransport: 'TCP' | 'UDP'
   udpRelayEnabled: boolean
   idleSessionCheckInterval: string
   idleSessionTimeout: string
@@ -96,7 +98,7 @@ export interface ManualNodeDraft {
 
 export const MANUAL_FORM_KINDS: ProxyKind[] = [
   'ss', 'vmess', 'vless', 'trojan', 'hysteria2', 'tuic', 'anytls',
-  'ssr', 'hysteria', 'snell', 'socks5', 'http', 'wireguard', 'ssh', 'trusttunnel', 'masque',
+  'ssr', 'hysteria', 'snell', 'socks5', 'http', 'wireguard', 'ssh', 'trusttunnel', 'masque', 'mieru',
 ]
 
 const TLS_REQUIRED: ProxyKind[] = ['trojan', 'hysteria', 'hysteria2', 'tuic', 'anytls', 'trusttunnel']
@@ -120,6 +122,7 @@ const DEFAULTS: Partial<Record<ProxyKind, Partial<ManualNodeDraft>>> = {
   ssh: { port: '22' },
   trusttunnel: { tls: true, quic: true },
   masque: { masqueMode: 'basicConnectIP', masqueHTTPVersion: '3', masqueMTU: '1280' },
+  mieru: { mieruTransport: 'TCP' },
 }
 
 export function emptyManualDraft(kind: ProxyKind = 'ss'): ManualNodeDraft {
@@ -180,6 +183,7 @@ export function emptyManualDraft(kind: ProxyKind = 'ss'): ManualNodeDraft {
     amneziaH4: '',
     quic: false,
     trustTunnelAuthKey: '',
+    mieruTransport: 'TCP',
     udpRelayEnabled: false,
     idleSessionCheckInterval: '',
     idleSessionTimeout: '',
@@ -278,6 +282,7 @@ export function manualDraftFromNode(node: ProxyNode): ManualNodeDraft {
     amneziaH4: node.wireGuardAmnezia?.h4 !== undefined ? String(node.wireGuardAmnezia.h4) : '',
     quic: node.trustTunnel?.quic ?? false,
     trustTunnelAuthKey: node.trustTunnel?.clientRandomAuthKey ?? '',
+    mieruTransport: node.mieru?.transport ?? 'TCP',
     udpRelayEnabled: node.udpRelayEnabled ?? false,
     idleSessionCheckInterval: node.idleSessionCheckInterval !== undefined
       ? String(node.idleSessionCheckInterval)
@@ -379,6 +384,10 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
   if (kind === 'ssh') {
     required(username, '用户名')
     required(password, '密码')
+  }
+  if (kind === 'mieru') {
+    required(username, '用户名')
+    required(secret, '密码')
   }
   if (kind === 'wireguard') {
     required(draft.wireGuardPrivateKey, 'WireGuard 私钥')
@@ -516,13 +525,15 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
     cipher: kind === 'ss' || kind === 'ssr'
       ? cipher
       : kind === 'vmess' ? (cipher || 'auto') : undefined,
-    password: kind === 'tuic' || ['trusttunnel', 'ssh', 'socks5', 'http', 'masque'].includes(kind)
-      ? (password || secret || undefined)
-      : ['ss', 'ssr', 'trojan', 'hysteria', 'hysteria2', 'anytls', 'snell'].includes(kind)
-        ? (secret || undefined)
-        : undefined,
+    password: kind === 'mieru'
+      ? (secret || password || undefined)
+      : kind === 'tuic' || ['trusttunnel', 'ssh', 'socks5', 'http', 'masque'].includes(kind)
+        ? (password || secret || undefined)
+        : ['ss', 'ssr', 'trojan', 'hysteria', 'hysteria2', 'anytls', 'snell'].includes(kind)
+          ? (secret || undefined)
+          : undefined,
     uuid: kind === 'vmess' || kind === 'vless' || kind === 'tuic' ? secret : undefined,
-    username: ['trusttunnel', 'ssh', 'socks5', 'http', 'masque'].includes(kind) ? username || undefined : undefined,
+    username: ['trusttunnel', 'ssh', 'socks5', 'http', 'masque', 'mieru'].includes(kind) ? username || undefined : undefined,
     transport: ['vmess', 'vless', 'trojan'].includes(kind) ? transport : undefined,
     transportMode: transport === 'xhttp' ? 'packet-up' : undefined,
     tls,
@@ -573,6 +584,9 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
       : undefined,
     ssh: kind === 'ssh' ? { hostKeys: hostKeyList(draft.sshHostKeys) } : undefined,
     masque,
+    mieru: kind === 'mieru'
+      ? { transport: draft.mieruTransport === 'UDP' ? 'UDP' : 'TCP' }
+      : undefined,
     rawURI: '',
     isManual: true,
     isEnabled: existing?.isEnabled !== false,

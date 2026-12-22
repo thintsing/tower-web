@@ -43,15 +43,110 @@ function reality(node: ProxyNode, indent: string): string[] {
   ]
 }
 
+/** XHTTP 使用的 ALPN 与版本推导，对齐 Egern 2.22 的 Sub-Store 生成器。 */
+function egernXHTTP(node: ProxyNode): { alpn?: string; mode?: string } | undefined {
+  if (node.kind !== 'vmess' && node.kind !== 'vless') return undefined
+  const rawMode = (node.transportMode ?? '').trim().toLowerCase()
+  const mode = rawMode || undefined
+  if (mode !== undefined && !['auto', 'packet-up', 'stream-up', 'stream-one'].includes(mode)) return undefined
+  if (node.realityPublicKey && !node.realityPublicKey.trim()) return undefined
+  const secured = node.tls || !!node.realityPublicKey
+  const list = csv(node.alpn).map((item) => item.toLowerCase())
+  let alpn: string | undefined
+  if (list.length === 1) {
+    if (list[0] === 'h3') alpn = node.tls && !node.realityPublicKey ? 'h3' : undefined
+    else if (list[0] === 'h2' || list[0] === 'http/1.1') alpn = list[0]
+  }
+  let version = node.realityPublicKey
+    ? 'h2'
+    : secured
+      ? (alpn === 'http/1.1' || alpn === 'h3' ? alpn : 'h2')
+      : (alpn === 'h2' ? 'h2' : 'http/1.1')
+  if ((mode === 'stream-up' || mode === 'stream-one') && version === 'http/1.1') {
+    if (alpn === 'http/1.1') return undefined
+    alpn = 'h2'
+    version = 'h2'
+  }
+  return { alpn, mode }
+}
+
+function egernTransportSupported(node: ProxyNode): boolean {
+  if (!['vmess', 'vless', 'trojan'].includes(node.kind)) return true
+  const method = (node.transport ?? 'tcp').toLowerCase()
+  if (method === 'tcp' || method === '') return true
+  const reality = !!node.realityPublicKey
+  const flow = (node.flow ?? '').trim()
+  if (method === 'httpupgrade') return !reality
+  if (flow && !node.vlessEncryption) return false
+  if (node.kind === 'trojan') return method === 'ws' && !reality
+  if (method === 'xhttp') return !!egernXHTTP(node)
+  if (reality) return method === 'grpc'
+  switch (method) {
+    case 'ws': return true
+    case 'http': return !node.tls
+    case 'h2':
+    case 'grpc': return node.tls
+    default: return false
+  }
+}
+
 /** Egern nests V2Ray-style transports under `transport`. */
 function transport(node: ProxyNode): string[] | undefined {
-  if (node.kind === 'trojan' && node.transport === 'ws') {
+  const method = (node.transport ?? 'tcp').toLowerCase()
+  if (node.kind === 'trojan' && method === 'ws') {
     const lines = ['      websocket:', `        path: ${yaml(node.path || '/')}`]
     if (node.hostHeader) lines.push(`        host: ${yaml(node.hostHeader)}`)
     return lines
   }
+  // Egern 2.22 HTTPUpgrade：Trojan 写根级 http_upgrade，VMess / VLESS 嵌在
+  // transport 下；TLS 版本用 http_upgrade_tls。
+  if (method === 'httpupgrade') {
+    if (node.kind === 'trojan') {
+      const lines = ['      http_upgrade:', `        path: ${yaml(node.path || '/')}`]
+      if (node.hostHeader) {
+        lines.push('        headers:', `          Host: ${yaml(node.hostHeader)}`)
+      }
+      return lines
+    }
+    if (node.kind !== 'vmess' && node.kind !== 'vless') return undefined
+    const key = node.tls ? 'http_upgrade_tls' : 'http_upgrade'
+    const lines = ['      transport:', `        ${key}:`, `          path: ${yaml(node.path || '/')}`]
+    if (node.hostHeader) {
+      lines.push('          headers:', `            Host: ${yaml(node.hostHeader)}`)
+    }
+    if (node.tls) {
+      if (node.sni) lines.push(`          sni: ${yaml(node.sni)}`)
+      lines.push(`          skip_tls_verify: ${node.skipCertificateVerification ? 'true' : 'false'}`)
+      if (node.certificateFingerprint) {
+        lines.push(`          fingerprint_sha256: ${yaml(node.certificateFingerprint)}`)
+      }
+    }
+    return lines
+  }
   if (node.kind !== 'vmess' && node.kind !== 'vless') return undefined
-  const method = node.transport ?? 'tcp'
+  if (method === 'xhttp') {
+    const plan = egernXHTTP(node)
+    if (!plan) return undefined
+    const secured = node.tls || !!node.realityPublicKey
+    const lines = ['      transport:', '        xhttp:']
+    if (node.path) lines.push(`          path: ${yaml(node.path)}`)
+    if (node.hostHeader) lines.push(`          host: ${yaml(node.hostHeader)}`)
+    if (plan.mode) lines.push(`          mode: ${yaml(plan.mode)}`)
+    lines.push(`          tls: ${secured ? 'true' : 'false'}`)
+    if (secured && node.sni) lines.push(`          sni: ${yaml(node.sni)}`)
+    if (node.realityPublicKey) {
+      lines.push('          reality:', `            public_key: ${yaml(node.realityPublicKey)}`)
+      if (node.realityShortID) lines.push(`            short_id: ${yaml(node.realityShortID)}`)
+    }
+    if (plan.alpn) lines.push(`          alpn: ${yaml(plan.alpn)}`)
+    if (secured) {
+      lines.push(`          skip_tls_verify: ${node.skipCertificateVerification ? 'true' : 'false'}`)
+      if (!node.realityPublicKey && node.certificateFingerprint) {
+        lines.push(`          fingerprint_sha256: ${yaml(node.certificateFingerprint)}`)
+      }
+    }
+    return lines
+  }
   if (method === 'tcp' && !node.tls && !node.realityPublicKey) return undefined
 
   const lines = ['      transport:']
@@ -103,6 +198,7 @@ function transport(node: ProxyNode): string[] | undefined {
 
 function egernNode(node: ProxyNode, name: string): string | undefined {
   if (!nodeSupportedForTarget(node, 'egern')) return undefined
+  if (!egernTransportSupported(node)) return undefined
   // Egern documents ShadowTLS v3 only and has no native SS-over-TLS transport.
   if (node.kind === 'ss') {
     if (node.tls) return undefined
@@ -159,6 +255,9 @@ function egernNode(node: ProxyNode, name: string): string | undefined {
       endpoint()
       body.push(`      user_id: ${yaml(node.uuid ?? '')}`)
       if (node.flow) body.push(`      flow: ${yaml(node.flow)}`)
+      if (node.vlessEncryption?.trim()) {
+        body.push(`      encryption: ${yaml(node.vlessEncryption.trim())}`)
+      }
       body.push('      udp_relay: true')
       break
     case 'trojan':
@@ -210,13 +309,20 @@ function egernNode(node: ProxyNode, name: string): string | undefined {
       }
       body.push('      udp_relay: true')
       break
-    case 'snell':
+    case 'snell': {
       type = 'snell'
       endpoint()
       body.push(`      psk: ${yaml(node.password ?? '')}`)
-      body.push(`      version: ${node.version ?? 4}`)
-      body.push('      udp_relay: true')
+      const version = node.version ?? 4
+      body.push(`      version: ${version}`)
+      const obfs = (node.obfs ?? '').trim().toLowerCase()
+      if (obfs === 'http' || obfs === 'tls') {
+        body.push(`      obfs: ${yaml(obfs)}`)
+        if (node.obfsParam) body.push(`      obfs_host: ${yaml(node.obfsParam)}`)
+      }
+      if (version >= 3) body.push('      udp_relay: true')
       break
+    }
     case 'socks5':
     case 'http': {
       const secure = node.tls
@@ -227,7 +333,6 @@ function egernNode(node: ProxyNode, name: string): string | undefined {
       if (node.username) body.push(`      username: ${yaml(node.username)}`)
       if (node.password) body.push(`      password: ${yaml(node.password)}`)
       if (secure && node.sni) body.push(`      sni: ${yaml(node.sni)}`)
-      if (secure) body.push(`      skip_tls_verify: ${node.skipCertificateVerification ? 'true' : 'false'}`)
       body.push('      udp_relay: true')
       break
     }

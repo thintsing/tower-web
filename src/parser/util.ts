@@ -1,4 +1,5 @@
 // Shared parsing helpers ported from Tower iOS SubscriptionParser.swift.
+import type { MieruOptions } from '../models/types'
 
 /** URL-safe-tolerant base64 → utf8 string, or undefined. */
 export function decodeBase64String(value: string): string | undefined {
@@ -31,6 +32,56 @@ export function queryDictionary(query: string): Record<string, string> {
     out[item.slice(0, eq)] = item.slice(eq + 1)
   }
   return out
+}
+
+const MIERU_TRANSPORTS = new Set(['TCP', 'UDP'])
+const MIERU_MULTIPLEXING = new Set([
+  'MULTIPLEXING_OFF', 'MULTIPLEXING_LOW', 'MULTIPLEXING_MIDDLE', 'MULTIPLEXING_HIGH',
+])
+const MIERU_HANDSHAKES = new Set(['HANDSHAKE_STANDARD', 'HANDSHAKE_NO_WAIT'])
+const MIERU_PATTERN = /^[A-Za-z0-9+/=_-]+$/
+
+function cleanMieruField(value: string | undefined | null): string | undefined {
+  const trimmed = (value ?? '').trim().replace(/^[\s'"]+|[\s'"]+$/g, '')
+  return trimmed || undefined
+}
+
+/** mieru 端口范围的起始端口；范围非法时返回 undefined。 */
+export function mieruPortRangeStart(range: string): number | undefined {
+  const parts = range.split('-')
+  if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) return undefined
+  const low = Number(parts[0])
+  const high = Number(parts[1])
+  if (low < 1 || high > 65535 || low > high) return undefined
+  return low
+}
+
+/** 归一化 mieru 的可选参数；出现超出词汇表的值时返回 undefined（整个节点拒绝）。 */
+export function normalizeMieruOptions(input: {
+  transport?: string | null
+  portRange?: string | null
+  multiplexing?: string | null
+  handshakeMode?: string | null
+  trafficPattern?: string | null
+}): MieruOptions | undefined {
+  const transport = cleanMieruField(input.transport)?.toUpperCase() ?? 'TCP'
+  if (!MIERU_TRANSPORTS.has(transport)) return undefined
+  let multiplexing = cleanMieruField(input.multiplexing)?.toUpperCase()
+  if (multiplexing === 'MULTIPLEXING_DEFAULT') multiplexing = undefined
+  if (multiplexing && !MIERU_MULTIPLEXING.has(multiplexing)) return undefined
+  let handshakeMode = cleanMieruField(input.handshakeMode)?.toUpperCase()
+  if (handshakeMode === 'HANDSHAKE_DEFAULT') handshakeMode = undefined
+  if (handshakeMode && !MIERU_HANDSHAKES.has(handshakeMode)) return undefined
+  const trafficPattern = cleanMieruField(input.trafficPattern)
+  if (trafficPattern && !MIERU_PATTERN.test(trafficPattern)) return undefined
+  const portRange = cleanMieruField(input.portRange)
+  return {
+    transport: transport as MieruOptions['transport'],
+    ...(portRange ? { portRange } : {}),
+    ...(multiplexing ? { multiplexing: multiplexing as MieruOptions['multiplexing'] } : {}),
+    ...(handshakeMode ? { handshakeMode: handshakeMode as MieruOptions['handshakeMode'] } : {}),
+    ...(trafficPattern ? { trafficPattern } : {}),
+  }
 }
 
 export function boolString(value: string | undefined | null): boolean {

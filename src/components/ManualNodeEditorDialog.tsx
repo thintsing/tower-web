@@ -304,6 +304,27 @@ export function ManualNodeEditorDialog({
           </div>
         )}
 
+        {kind === 'mieru' && (
+          <div className="manual-form-grid">
+            <Field label="传输协议">
+              <select
+                className="input"
+                value={draft.mieruTransport}
+                onChange={(event) => patch({ mieruTransport: event.target.value as ManualNodeDraft['mieruTransport'] })}
+              >
+                <option value="TCP">TCP</option>
+                <option value="UDP">UDP（仅 mihomo / Stash）</option>
+              </select>
+            </Field>
+            <Field label="用户名">
+              <input className="input" value={draft.username} onChange={(event) => patch({ username: event.target.value })} />
+            </Field>
+            <Field label="密码">
+              <input className="input" type="password" value={draft.secret} onChange={(event) => patch({ secret: event.target.value })} />
+            </Field>
+          </div>
+        )}
+
         {usesPassword && (
           <div className="manual-form-grid">
             {['trusttunnel', 'ssh', 'socks5', 'http', 'masque'].includes(kind) && (

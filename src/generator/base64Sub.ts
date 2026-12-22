@@ -267,6 +267,18 @@ function nodeURI(
       }
       return `wireguard://${enc(node.wireGuardPrivateKey)}@${server}:${node.port}?${params.toString()}#${name}`
     }
+    case 'mieru': {
+      if (!node.username || !node.password) return undefined
+      const options = node.mieru ?? { transport: 'TCP' as const }
+      const params = new URLSearchParams()
+      params.set('profile', 'default')
+      params.set('port', options.portRange ?? String(node.port))
+      params.set('protocol', options.transport)
+      if (options.multiplexing) params.set('multiplexing', options.multiplexing)
+      if (options.handshakeMode) params.set('handshake-mode', options.handshakeMode)
+      if (options.trafficPattern) params.set('traffic-pattern', options.trafficPattern)
+      return `mierus://${enc(node.username)}:${enc(node.password)}@${server}?${params.toString()}#${name}`
+    }
     default:
       // snell / hysteria1 / ssh … have no portable URI form here.
       return undefined

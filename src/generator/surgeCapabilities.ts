@@ -37,6 +37,36 @@ export function surgeAcceptsVLESSEncryption(value: string | undefined): boolean 
 }
 
 /**
+ * 把 Xray 的 VLESS Encryption 客户端值拆成 Loon 3.5.4 的 encryption-* 字段。
+ * padding 段形如 `n-n-n`，其后全部是公钥；不符合结构时返回 undefined（节点跳过）。
+ */
+export function splitVLESSEncryption(value: string | undefined): {
+  mode: string
+  rtt: string
+  publicKeys: string[]
+  padding: string[]
+} | undefined {
+  if (!surgeAcceptsVLESSEncryption(value)) return undefined
+  const parts = String(value).trim().split('.')
+  const rest = parts.slice(3)
+  const isPadding = (part: string) => /^\d+-\d+-\d+$/.test(part)
+  const padding: string[] = []
+  let index = 0
+  while (index < rest.length && isPadding(rest[index])) {
+    padding.push(rest[index])
+    index += 1
+  }
+  const publicKeys = rest.slice(padding.length)
+  if (!publicKeys.length || publicKeys.some(isPadding)) return undefined
+  return {
+    mode: parts[1].toLowerCase(),
+    rtt: parts[2].toLowerCase(),
+    publicKeys,
+    padding,
+  }
+}
+
+/**
  * Surge 的 `vless` 策略能完整表达哪些节点。
  * tier 1：RAW / WS / gRPC（含 REALITY、Vision），不含 Encryption / XHTTP；
  * tier 2：再加 Encryption 与 XHTTP；

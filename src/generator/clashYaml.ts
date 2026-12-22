@@ -147,7 +147,9 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
     `  - name: ${yaml(name)}`,
     `    type: ${node.kind === 'ss' ? 'ss' : node.kind}`,
     `    server: ${yaml(node.server)}`,
-    `    port: ${node.port}`,
+    node.kind === 'mieru' && node.mieru?.portRange
+      ? `    port-range: ${yaml(node.mieru.portRange)}`
+      : `    port: ${node.port}`,
   ]
   const alpn = () => {
     const entries = csv(node.alpn)
@@ -419,6 +421,18 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
         clientFP()
       }
       break
+    case 'mieru': {
+      // mihomo / Stash 的 mieru 写法一致；port 与 port-range 由头部二选一。
+      const options = node.mieru ?? { transport: 'TCP' }
+      lines.push(`    transport: ${options.transport}`)
+      lines.push(`    username: ${yaml(node.username ?? '')}`)
+      lines.push(`    password: ${yaml(node.password ?? '')}`)
+      lines.push(`    udp: ${node.udpRelayEnabled ?? true}`)
+      if (options.multiplexing) lines.push(`    multiplexing: ${options.multiplexing}`)
+      if (options.handshakeMode) lines.push(`    handshake-mode: ${options.handshakeMode}`)
+      if (options.trafficPattern) lines.push(`    traffic-pattern: ${yaml(options.trafficPattern)}`)
+      break
+    }
     case 'socks5':
     case 'http':
       if (node.username) lines.push(`    username: ${yaml(node.username)}`)
@@ -461,7 +475,7 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
  *  否则整份配置校验失败，客户端会报「订阅创建失败」。 */
 const CLASH_KINDS = new Set([
   'ss', 'ssr', 'vmess', 'vless', 'trojan', 'hysteria2', 'hysteria',
-  'tuic', 'anytls', 'snell', 'socks5', 'http', 'wireguard', 'ssh', 'trusttunnel', 'masque',
+  'tuic', 'anytls', 'snell', 'socks5', 'http', 'wireguard', 'ssh', 'trusttunnel', 'masque', 'mieru',
 ])
 
 function masqueSupported(node: ProxyNode): boolean {
@@ -484,6 +498,11 @@ function clashSupported(node: ProxyNode, target?: ClientTarget): boolean {
         .includes(target)
   }
   if (node.kind === 'wireguard') return !!(node.wireGuardPrivateKey && node.wireGuardPublicKey)
+  if (node.kind === 'mieru') {
+    // Karing / Pharos / Shadowrocket 没有确认的 mieru 支持；只有 mihomo 系与 Stash 写出。
+    if (!node.username || !node.password) return false
+    return target === undefined || target === 'clash' || mihomoTarget(target)
+  }
   if (node.kind === 'ssh') {
     // Shadowrocket 2.2.92 会在认证前关闭私钥会话；Surge 不在这个 writer 里。
     if (target === 'shadowrocket' && node.ssh?.privateKey?.trim()) return false

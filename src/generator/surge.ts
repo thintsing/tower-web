@@ -68,18 +68,61 @@ function surgeWireGuardSections(nodes: ProxyNode[]): string[] {
   return out
 }
 
-function surgeNode(node: ProxyNode, name: string, target?: ClientTarget, surgeTier?: SurgeTier): string | undefined {
+/** ALPN 列表里能通过 QUIC 协商的协议；h2 / HTTP/1.x 只适用于 TCP。 */
+function quicAlpn(alpn: string | undefined): string[] {
+  return (alpn ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter((value) => value && !['h2', 'http/1.1', 'http/1.0'].includes(value.toLowerCase()))
+}
+
+/** Surge 6.1 / Mac 6.13 的 client-fingerprint 只作用于 TLS-over-TCP 代理。 */
+function surgeAppliesClientFingerprint(node: ProxyNode): boolean {
+  switch (node.kind) {
+    case 'trojan':
+    case 'anytls':
+      return true
+    case 'http':
+    case 'socks5':
+    case 'vmess':
+      return node.tls
+    case 'vless':
+      return node.tls || !!node.realityPublicKey
+    case 'trusttunnel':
+      return node.trustTunnel?.quic !== true
+    default:
+      return false
+  }
+}
+
+/** uTLS 指纹映射到 Surge 支持的两类 ClientHello；其余交给 Surge 默认 auto。 */
+function surgeClientFingerprint(fingerprint: string | undefined): string | undefined {
+  const value = (fingerprint ?? '').trim().toLowerCase()
+  if (['chrome', 'chromium', 'edge', '360', 'qq'].includes(value)) return 'chromium-155'
+  if (['safari', 'ios', 'apple'].includes(value)) return 'apple-26'
+  return undefined
+}
+
+function surgeNodeBody(node: ProxyNode, name: string, target?: ClientTarget, surgeTier?: SurgeTier): string | undefined {
   // Surge Mac 与 iOS 的能力表不同（例如 Hysteria 2 Salamander 只在 Mac 文档
   // 中出现）；不能一律按 iOS 检查。
   const capabilityTarget: ClientTarget = target === 'surge-mac' ? 'surge-mac' : 'surge'
   if (!nodeSupportedForTarget(node, capabilityTarget, surgeTier)) return undefined
   const n = confName(name)
   const server = node.server.includes(':') ? `[${node.server}]` : node.server
-  const tlsFlags = () => {
+  const tlsFlags = (quic = false) => {
     const parts: string[] = []
     if (node.sni) parts.push(`sni=${node.sni}`)
     if (node.skipCertificateVerification) parts.push('skip-cert-verify=true')
-    if (node.alpn) parts.push(`alpn=${node.alpn}`)
+    if (quic) {
+      // Hysteria 2 / TUIC 走 QUIC，只保留可协商的协议；单独 h3 是 Surge 默认值，省略。
+      const protocols = quicAlpn(node.alpn)
+      if (protocols.length && !(protocols.length === 1 && protocols[0].toLowerCase() === 'h3')) {
+        parts.push(`alpn=${protocols.join(',')}`)
+      }
+    } else if (node.alpn) {
+      parts.push(`alpn=${node.alpn}`)
+    }
     return parts
   }
   switch (node.kind) {
@@ -176,7 +219,7 @@ function surgeNode(node: ProxyNode, name: string, target?: ClientTarget, surgeTi
       return parts.join(', ')
     }
     case 'hysteria2': {
-      const parts = [`${n} = hysteria2, ${server}, ${node.port}`, `password=${node.password ?? ''}`, ...tlsFlags()]
+      const parts = [`${n} = hysteria2, ${server}, ${node.port}`, `password=${node.password ?? ''}`, ...tlsFlags(true)]
       if (node.obfs) {
         const obfs = node.obfs.toLowerCase()
         if (obfs !== 'salamander' || !node.obfsParam) return undefined
@@ -193,8 +236,7 @@ function surgeNode(node: ProxyNode, name: string, target?: ClientTarget, surgeTi
       // 内部模型是 TUIC v5（UUID + password）；Surge 的 v5 关键字是 tuic-v5，
       // 不能写成 v4 的 tuic（那个类型只接受 token）。
       const parts = [`${n} = tuic-v5, ${server}, ${node.port}`,
-        `uuid=${node.uuid ?? ''}`, `password=${node.password ?? ''}`, ...tlsFlags()]
-      if (node.alpn) parts.push(`alpn=${node.alpn}`)
+        `uuid=${node.uuid ?? ''}`, `password=${node.password ?? ''}`, ...tlsFlags(true)]
       if (node.portHopping) {
         const ports = surgePortHopping(node.portHopping)
         if (ports) parts.push(`port-hopping=${ports}`)
@@ -289,6 +331,19 @@ function surgeNode(node: ProxyNode, name: string, target?: ClientTarget, surgeTi
   }
 }
 
+function surgeNode(
+  node: ProxyNode,
+  name: string,
+  target?: ClientTarget,
+  surgeTier?: SurgeTier,
+  clientFingerprints = false,
+): string | undefined {
+  const line = surgeNodeBody(node, name, target, surgeTier)
+  if (!line || !clientFingerprints || !surgeAppliesClientFingerprint(node)) return line
+  const fingerprint = surgeClientFingerprint(node.fingerprint)
+  return fingerprint ? `${line}, client-fingerprint=${fingerprint}` : line
+}
+
 /** 配置自动更新的默认间隔：与 policy-path 的 update-interval 共用，避免两处不一致。 */
 export const SURGE_UPDATE_INTERVAL = 86400
 
@@ -332,6 +387,9 @@ export function generateSurge(
   const proxyLines: string[] = []
   let skipped = 0
   const emitted = new Set<string>()
+  // Surfboard 手册没有 client-fingerprint；仅 Surge iOS / Mac 目标写出。
+  const writesClientFingerprint = options.surgeDialect !== 'surfboard'
+    && (options.target === undefined || options.target === 'surge' || options.target === 'surge-mac')
   for (const node of inlineNodes) {
     // Surge's policy-path list is proxy lines only and cannot carry the
     // separate [WireGuard …] section, so keep those in full-profile export.
@@ -344,7 +402,7 @@ export function generateSurge(
       skipped += 1
       continue
     }
-    const line = surgeNode(node, displayName(node), options.target, options.surgeTier)
+    const line = surgeNode(node, displayName(node), options.target, options.surgeTier, writesClientFingerprint)
     if (line) {
       proxyLines.push(line)
       emitted.add(node.id)

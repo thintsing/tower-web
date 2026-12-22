@@ -177,6 +177,70 @@ export function browserStorage(): KeyValueStorage | null {
   }
 }
 
+/** 仅比较顶层字段引用：工作区字段都是不可变更新，引用没变就无需重新序列化。 */
+function shallowSameState(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) || Array.isArray(right)) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  const l = left as Record<string, unknown>
+  const r = right as Record<string, unknown>
+  for (const key of leftKeys) {
+    if (!Object.prototype.hasOwnProperty.call(r, key)) return false
+    if (!Object.is(l[key], r[key])) return false
+  }
+  return true
+}
+
+export interface JsonPersistStorage<S> {
+  getItem(name: string): { state: S; version?: number } | null
+  setItem(name: string, value: { state: S; version?: number }): void
+  removeItem(name: string): void
+}
+
+/**
+ * zustand persist 专用：在 JSON.stringify 之前先比较持久化字段的引用，
+ * 测速结果、选中态等运行时状态变化不会触发几 MB 的序列化与压缩。
+ */
+export function createCompressedJSONStorage<S>(
+  resolve: () => KeyValueStorage | null,
+  isQuotaError: (error: unknown) => boolean = defaultIsQuotaError,
+): JsonPersistStorage<S> {
+  const base = createPersistStorage(resolve, isQuotaError)
+  let lastState: S | undefined
+  let lastVersion: number | undefined
+  let hasLast = false
+  return {
+    getItem(name) {
+      const raw = base.getItem(name)
+      if (raw == null) return null
+      try {
+        return JSON.parse(raw) as { state: S; version?: number }
+      } catch {
+        return null
+      }
+    },
+    setItem(name, value) {
+      if (hasLast && value.version === lastVersion && shallowSameState(lastState, value.state)) return
+      const raw = JSON.stringify(value)
+      base.setItem(name, raw)
+      if (!isStorageFull()) {
+        lastState = value.state
+        lastVersion = value.version
+        hasLast = true
+      }
+    },
+    removeItem(name) {
+      base.removeItem(name)
+      lastState = undefined
+      lastVersion = undefined
+      hasLast = false
+    },
+  }
+}
+
 type ClearableStorage = Pick<Storage, 'length' | 'key' | 'removeItem'>
 
 export interface StorageUsage {

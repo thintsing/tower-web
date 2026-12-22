@@ -18,6 +18,7 @@ export type ProxyKind =
   | 'http'
   | 'ssh'
   | 'trusttunnel'
+  | 'mieru'
   | 'unknown'
 
 export const PROXY_KIND_TITLES: Record<ProxyKind, string> = {
@@ -37,6 +38,7 @@ export const PROXY_KIND_TITLES: Record<ProxyKind, string> = {
   http: 'HTTP',
   ssh: 'SSH',
   trusttunnel: 'TrustTunnel',
+  mieru: 'mieru',
   unknown: '未知协议',
 }
 
@@ -105,6 +107,18 @@ export interface AmneziaWGOptions {
   h4?: number
 }
 
+/** mieru 的客户端设置：mihomo、Stash、Loon 与 Quantumult X 的字段口径。 */
+export interface MieruOptions {
+  /** TCP 或 UDP 传输；Loon / QuanX 只支持 TCP。 */
+  transport: 'TCP' | 'UDP'
+  /** 端口范围 `2012-2022`；节点 `port` 取起始端口。 */
+  portRange?: string
+  multiplexing?: 'MULTIPLEXING_OFF' | 'MULTIPLEXING_LOW' | 'MULTIPLEXING_MIDDLE' | 'MULTIPLEXING_HIGH'
+  handshakeMode?: 'HANDSHAKE_STANDARD' | 'HANDSHAKE_NO_WAIT'
+  /** `mieru export traffic-pattern` 生成的 base64 字符串。 */
+  trafficPattern?: string
+}
+
 export interface ProxyNode {
   id: string
   sourceID?: string
@@ -130,6 +144,7 @@ export interface ProxyNode {
   ssh?: SSHOptions
   trustTunnel?: TrustTunnelOptions
   masque?: MASQUEOptions
+  mieru?: MieruOptions
   tls: boolean
   sni?: string
   hostHeader?: string

@@ -176,7 +176,7 @@ function TailnetEditorDialog({
               )}
             </div>
             <div className="hint">
-              Stash 可留空，在客户端打开节点 → Tailscale → 开始认证；Clash / mihomo 和 sing-box 需要它。
+              Stash 与 Loon 可留空，分别在客户端打开节点 → Tailscale → 开始认证，或按通知通过浏览器登录；Clash / mihomo 和 sing-box 需要它。
               Surge 在客户端里登录，不写 Key。生成时打开 Reusable，设备加入后关闭 Key Expiry。
               {serverMode
                 ? '服务器模式下会随工作区保存到服务端，并同步到其他已授权设备。'

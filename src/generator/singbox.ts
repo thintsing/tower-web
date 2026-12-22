@@ -445,9 +445,13 @@ function wireGuardAddresses(node: ProxyNode): string[] {
 }
 
 /** sing-box 1.11+ 把 WireGuard 写成顶层 endpoints，而不是 outbounds。 */
-function singboxWireGuardEndpoint(node: ProxyNode, name: string): Outbound | undefined {
+function singboxWireGuardEndpoint(
+  node: ProxyNode,
+  name: string,
+  target: ClientTarget = 'sing-box',
+): Outbound | undefined {
   if (!singboxWireGuardSupported(node)) return undefined
-  if (!nodeSupportedForTarget(node, 'sing-box')) return undefined
+  if (!nodeSupportedForTarget(node, target)) return undefined
   const peer: Outbound = {
     address: node.server,
     port: node.port,
@@ -469,28 +473,6 @@ function singboxWireGuardEndpoint(node: ProxyNode, name: string): Outbound | und
   }
   if (node.wireGuardMTU !== undefined) endpoint.mtu = node.wireGuardMTU
   return endpoint
-}
-
-/** Hiddify 内嵌的 1.13 使用旧式 WireGuard outbound（local_address / peer_public_key）。 */
-function singboxWireGuardOutbound(node: ProxyNode, name: string): Outbound | undefined {
-  if (!singboxWireGuardSupported(node)) return undefined
-  if (!nodeSupportedForTarget(node, 'hiddify')) return undefined
-  const outbound: Outbound = {
-    type: 'wireguard',
-    tag: name,
-    // 旧式 outbound 不会从顶层 endpoint 继承服务端地址；漏掉这两个字段
-    // 时 Hiddify 能导入配置，但这个 WireGuard 节点永远无法拨号。
-    server: node.server,
-    server_port: node.port,
-    local_address: wireGuardAddresses(node),
-    private_key: node.wireGuardPrivateKey,
-    peer_public_key: node.wireGuardPublicKey,
-  }
-  if (node.wireGuardPreSharedKey) outbound.pre_shared_key = node.wireGuardPreSharedKey
-  const reserved = wireGuardReservedBytes(node)
-  if (reserved?.length) outbound.reserved = reserved
-  if (node.wireGuardMTU !== undefined) outbound.mtu = node.wireGuardMTU
-  return outbound
 }
 
 /**
@@ -745,9 +727,10 @@ export function generateSingBox(
   const emitted = new Set<string>()
   for (const node of usable) {
     const name = displayName(node)
-    // sing-box MT（1.11+）把 WireGuard 写在顶层 endpoints；MASQUE 等客户端 1.15 后再打开。Hiddify 不写。
-    const endpoint = options.target === 'sing-box'
-      ? (masqueEndpointForTarget(node, name, options.target) ?? singboxWireGuardEndpoint(node, name))
+    // sing-box MT 与 Hiddify 5.5.5 都支持顶层 WireGuard endpoint；
+    // `masque-client` endpoint 需要 1.15，两个目标暂时都不写。
+    const endpoint = options.target === 'sing-box' || options.target === 'hiddify'
+      ? (masqueEndpointForTarget(node, name, options.target) ?? singboxWireGuardEndpoint(node, name, options.target))
       : undefined
     if (endpoint) {
       endpoints.push(endpoint)
@@ -765,9 +748,7 @@ export function generateSingBox(
       emitted.add(node.id)
       continue
     }
-    // Hiddify 内嵌 1.13 仍使用旧式 WireGuard outbound。
-    const outbound = (options.target === 'hiddify' ? singboxWireGuardOutbound(node, name) : undefined)
-      ?? singboxOutbound(node, name, options.target)
+    const outbound = singboxOutbound(node, name, options.target)
     if (outbound) {
       outbounds.push(outbound)
       emitted.add(node.id)

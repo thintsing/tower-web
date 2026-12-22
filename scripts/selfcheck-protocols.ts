@@ -517,12 +517,12 @@ function main(): void {
     const result = generateSingBox(all, scheme, { target: 'hiddify' })
     assert.equal(result.skipped, 4) // TrustTunnel × 2 + MASQUE + Snell
     const config = JSON.parse(result.text)
-    assert.ok(!config.endpoints)
-    const wireguard = config.outbounds.find((item: { type?: string }) => item.type === 'wireguard')
+    const wireguard = config.endpoints?.find((item: { type?: string }) => item.type === 'wireguard')
     assert.ok(wireguard)
-    assert.deepEqual(wireguard.local_address, ['10.0.0.2/32', 'fd00::2/128'])
-    assert.equal(wireguard.peer_public_key, 'wg-public')
-    assert.deepEqual(wireguard.reserved, [1, 2, 3])
+    assert.deepEqual(wireguard.address, ['10.0.0.2/32', 'fd00::2/128'])
+    assert.equal(wireguard.peers[0].public_key, 'wg-public')
+    assert.deepEqual(wireguard.peers[0].reserved, [1, 2, 3])
+    assert.ok(!config.outbounds.some((item: { type?: string }) => item.type === 'wireguard'))
     assert.ok(config.outbounds.some((item: { type?: string }) => item.type === 'anytls'))
     assert.ok(config.outbounds.some((item: { type?: string }) => item.type === 'ssh'))
     assert.ok(config.outbounds.some((item: { type?: string }) => item.type === 'hysteria'))
@@ -1305,7 +1305,7 @@ proxies:
     assert.match(result.text, /short-id=abcd/)
     assert.match(result.text, /tls-profile=chrome/)
     assert.match(result.text, /flow=xtls-rprx-vision/)
-    assert.match(result.text, /tls-name=www\.example\.com/)
+    assert.match(result.text, /sni=www\.example\.com/)
 
     const safari = generateLoon([{ ...reality, fingerprint: 'safari' }], scheme, { target: 'loon' })
     assert.match(safari.text, /tls-profile=safari-ios18/)
@@ -1340,6 +1340,253 @@ proxies:
 
     assert.equal(generateEgern([{ ...ssr, cipher: 'aes-256-gcm' }], scheme, { target: 'egern' }).skipped, 1)
     assert.equal(generateEgern([{ ...ssr, obfs: 'unknown-obfs' }], scheme, { target: 'egern' }).skipped, 1)
+  })
+
+  check('Surge QUIC ALPN、client-fingerprint 与 Surfboard Snell v6', () => {
+    // Hysteria 2 / TUIC 走 QUIC：过滤 TCP-only 的 h2 / http/1.1，单独 h3 省略。
+    const quic = parse('[Proxy]\nHY = hysteria2, hy.example.com, 443, password=p, alpn=h3,h2,http/1.1\nTU = tuic-v5, tu.example.com, 443, uuid=11111111-2222-3333-4444-555555555555, password=p, alpn=h3\n')
+    assert.equal(quic.nodes.length, 2)
+    const quicOut = generateSurge(quic.nodes, scheme, { target: 'surge' }).text
+    const hyLine = quicOut.split('\n').find((line) => line.startsWith('HY = ')) ?? ''
+    const tuLine = quicOut.split('\n').find((line) => line.startsWith('TU = ')) ?? ''
+    assert.ok(hyLine && !hyLine.includes('alpn='))
+    assert.ok(tuLine && !tuLine.includes('alpn='))
+    const extra = { ...quic.nodes[0], alpn: 'h3,spdy/3' } as ProxyNode
+    assert.ok(generateSurge([extra], scheme, { target: 'surge' }).text.includes('alpn=h3,spdy/3'))
+
+    // client-fingerprint 只写 Surge iOS / Mac，按两类 ClientHello 映射。
+    const tlsNode = (fingerprint: string): ProxyNode => ({
+      id: `fp-${fingerprint}`,
+      kind: 'trojan',
+      name: `FP ${fingerprint}`,
+      server: 'tr.example.com',
+      port: 443,
+      password: 'p',
+      tls: true,
+      sni: 'tr.example.com',
+      fingerprint,
+      skipCertificateVerification: false,
+      rawURI: '',
+    })
+    const mac = generateSurge([tlsNode('chrome'), tlsNode('safari'), tlsNode('firefox')], scheme, { target: 'surge-mac' }).text
+    assert.ok(mac.includes('client-fingerprint=chromium-155'))
+    assert.ok(mac.includes('client-fingerprint=apple-26'))
+    assert.ok(!mac.includes('client-fingerprint=auto'))
+    assert.equal((mac.match(/client-fingerprint=/g) ?? []).length, 2)
+    assert.ok(generateSurge([tlsNode('chrome')], scheme, { target: 'surge' }).text.includes('client-fingerprint=chromium-155'))
+    const surfboard = generateSurge([tlsNode('chrome')], scheme, { target: 'surge', surgeDialect: 'surfboard' }).text
+    assert.ok(!surfboard.includes('client-fingerprint='))
+    const quicFp = { ...tlsNode('chrome'), kind: 'hysteria2', password: 'p' } as ProxyNode
+    assert.ok(!generateSurge([quicFp], scheme, { target: 'surge-mac' }).text.includes('client-fingerprint='))
+
+    // Surfboard 自 2026-12-10 起支持 Snell v6（PSK 12–255 字节）。
+    const snellV6 = { ...SNELL_V6, id: 'surf-snell-v6', password: 'psk-0123456789ab', obfs: undefined, obfsParam: undefined } as ProxyNode
+    assert.equal(generateSurge([snellV6], scheme, { target: 'surge', surgeDialect: 'surfboard' }).skipped, 0)
+    assert.equal(generateSurge([{ ...snellV6, snellMode: 'unshaped' }], scheme, { target: 'surge', surgeDialect: 'surfboard' }).skipped, 1)
+    assert.equal(generateSurge([{ ...snellV6, password: 'short' }], scheme, { target: 'surge', surgeDialect: 'surfboard' }).skipped, 1)
+    assert.equal(generateSurge([SNELL], scheme, { target: 'surge', surgeDialect: 'surfboard' }).skipped, 0)
+
+    // 明文 Trojan（security=none）直接拒绝，不伪装成 TLS 节点。
+    const plain = parse('trojan://pass@tr.example.com:443?security=none&type=grpc&serviceName=svc#Plain')
+    assert.equal(plain.nodes.length, 0)
+    assert.equal(plain.rejectedLineCount, 1)
+    const tlsTrojan = parse('trojan://pass@tr.example.com:443?security=tls&sni=tr.example.com#TLS')
+    assert.equal(tlsTrojan.nodes.length, 1)
+  })
+
+  check('Loon 3.5.4：gRPC、XHTTP、Snell、Gecko、VLESS Encryption 与 sni', () => {
+    const grpc = parse('vless://11111111-2222-3333-4444-555555555555@vl.example.com:443?security=tls&type=grpc&serviceName=svc&sni=vl.example.com#GRPC')
+    assert.equal(grpc.nodes.length, 1)
+    const grpcOut = generateLoon(grpc.nodes, scheme, { target: 'loon' })
+    assert.equal(grpcOut.skipped, 0)
+    assert.match(grpcOut.text, /transport=grpc/)
+    assert.match(grpcOut.text, /grpc-service-name="svc"/)
+    assert.match(grpcOut.text, /sni=vl\.example\.com/)
+
+    // Vision + gRPC / XHTTP 需要 VLESS Encryption；加密值拆成 Loon 的 encryption-* 字段。
+    const visionNoEnc = parse('vless://11111111-2222-3333-4444-555555555555@vl.example.com:443?security=tls&type=grpc&flow=xtls-rprx-vision&sni=vl.example.com#NoEnc')
+    assert.equal(generateLoon(visionNoEnc.nodes, scheme, { target: 'loon' }).skipped, 1)
+    const encrypted = parse('vless://11111111-2222-3333-4444-555555555555@vl.example.com:443?security=tls&type=xhttp&path=%2Fx&mode=packet-up&flow=xtls-rprx-vision&encryption=mlkem768x25519plus.native.0rtt.1-2-3.PUBKEY&sni=vl.example.com#Enc')
+    assert.equal(encrypted.nodes.length, 1)
+    const encOut = generateLoon(encrypted.nodes, scheme, { target: 'loon' })
+    assert.equal(encOut.skipped, 0)
+    assert.match(encOut.text, /transport=xhttp/)
+    assert.match(encOut.text, /xhttp-mode=packet-up/)
+    assert.match(encOut.text, /encryption-mode=native/)
+    assert.match(encOut.text, /encryption-rtt=0rtt/)
+    assert.match(encOut.text, /encryption-public-keys=PUBKEY/)
+    assert.match(encOut.text, /encryption-padding=1-2-3/)
+    // 导出的 Loon 配置能原样读回：XHTTP 模式与 VLESS Encryption 不丢。
+    const encRound = parse(encOut.text)
+    assert.equal(encRound.nodes.length, 1)
+    assert.equal(encRound.nodes[0].transport, 'xhttp')
+    assert.equal(encRound.nodes[0].transportMode, 'packet-up')
+    assert.equal(encRound.nodes[0].vlessEncryption, 'mlkem768x25519plus.native.0rtt.1-2-3.PUBKEY')
+
+    // Snell v4 / v5；v6 与未标版本仍跳过。
+    const snellV5 = parse('[Proxy]\nS5 = snell, 1.2.3.4, 443, psk=psk-0123456789ab, version=5\nS6 = snell, 1.2.3.5, 443, psk=psk-0123456789ab, version=6\n')
+    const snellOut = generateLoon([snellV5.nodes[0]], scheme, { target: 'loon' })
+    assert.equal(snellOut.skipped, 0)
+    assert.match(snellOut.text, /"psk-0123456789ab"/)
+    assert.match(snellOut.text, /version=5/)
+    assert.match(snellOut.text, /udp=true/)
+    assert.equal(generateLoon([snellV5.nodes[1]], scheme, { target: 'loon' }).skipped, 1)
+
+    // Hysteria 2 Gecko 与 Salamander 都写裸密码字段；sni 不再写 tls-name。
+    const gecko = parse('hysteria2://p4@hy.example.com:8443?obfs=gecko&obfs-password=geo-pass&sni=hy.example.com#Gecko')
+    assert.equal(gecko.nodes.length, 1)
+    const geckoOut = generateLoon(gecko.nodes, scheme, { target: 'loon' })
+    assert.equal(geckoOut.skipped, 0)
+    assert.match(geckoOut.text, /gecko-password=geo-pass/)
+    assert.doesNotMatch(geckoOut.text, /obfs=/)
+    assert.match(geckoOut.text, /sni=hy\.example\.com/)
+    assert.doesNotMatch(geckoOut.text, /tls-name=/)
+
+    // 普通 TCP Trojan 与 AnyTLS 不应被传输限制误伤。
+    const trojanTcp = parse('trojan://pw@tr.example.com:443?sni=tr.example.com#TrojanTCP')
+    const trojanOut = generateLoon(trojanTcp.nodes, scheme, { target: 'loon' })
+    assert.equal(trojanOut.skipped, 0)
+    assert.match(trojanOut.text, /TrojanTCP = Trojan, tr\.example\.com, 443, "pw", transport=tcp/)
+    const anytls = parse('anytls://pw@at.example.com:443?sni=at.example.com#AnyTLS')
+    const anytlsOut = generateLoon(anytls.nodes, scheme, { target: 'loon' })
+    assert.equal(anytlsOut.skipped, 0)
+    assert.match(anytlsOut.text, /AnyTLS = anytls, at\.example\.com, 443, "pw"/)
+    assert.match(anytlsOut.text, /sni=at\.example\.com/)
+    // VMess / VLESS 必须显式写 udp=true，否则 Loon 默认关闭 UDP。
+    assert.match(grpcOut.text, /udp=true/)
+    // AnyTLS 也支持 Reality；Loon 的 SOCKS5 / HTTP 没有 Reality 字段，必须跳过。
+    const anytlsReality = { ...anytls.nodes[0], realityPublicKey: 'at-pub', realityShortID: 'abcd', fingerprint: 'chrome' }
+    const anytlsRealityOut = generateLoon([anytlsReality], scheme, { target: 'loon' })
+    assert.equal(anytlsRealityOut.skipped, 0)
+    assert.match(anytlsRealityOut.text, /public-key="at-pub"/)
+    assert.match(anytlsRealityOut.text, /short-id=abcd/)
+    const anytlsRealityRound = parse(anytlsRealityOut.text).nodes[0]
+    assert.equal(anytlsRealityRound.realityPublicKey, 'at-pub')
+    assert.equal(anytlsRealityRound.realityShortID, 'abcd')
+    assert.equal(anytlsRealityRound.fingerprint, 'chrome')
+    const socksReality = { ...anytls.nodes[0], kind: 'socks5' as const, realityPublicKey: 'pub' }
+    assert.equal(generateLoon([socksReality], scheme, { target: 'loon' }).skipped, 1)
+  })
+
+  check('Egern 2.22：XHTTP、HTTPUpgrade、VLESS Encryption 与 Snell v6', () => {
+    const xhttp = parse('vless://11111111-2222-3333-4444-555555555555@vl.example.com:443?security=tls&type=xhttp&path=%2Fx&host=x.example.com&mode=packet-up&flow=xtls-rprx-vision&encryption=mlkem768x25519plus.native.0rtt.PUBKEY&sni=vl.example.com#EgernXHTTP')
+    assert.equal(xhttp.nodes.length, 1)
+    const xhttpOut = generateEgern(xhttp.nodes, scheme, { target: 'egern' })
+    assert.equal(xhttpOut.skipped, 0)
+    assert.match(xhttpOut.text, /xhttp:/)
+    assert.match(xhttpOut.text, /mode: "packet-up"/)
+    assert.match(xhttpOut.text, /encryption: "mlkem768x25519plus\.native\.0rtt\.PUBKEY"/)
+    assert.match(xhttpOut.text, /tls: true/)
+
+    const vmessUpgrade = parse('vmess://' + encodeBase64String(JSON.stringify({
+      v: '2', ps: 'VUp', add: 'vm.example.com', port: '443', id: '11111111-2222-3333-4444-555555555555',
+      aid: '0', scy: 'auto', net: 'httpupgrade', type: 'none', host: 'cdn.example.com', path: '/up', tls: 'tls',
+    })))
+    assert.equal(vmessUpgrade.nodes.length, 1)
+    const vmessOut = generateEgern(vmessUpgrade.nodes, scheme, { target: 'egern' })
+    assert.equal(vmessOut.skipped, 0)
+    assert.match(vmessOut.text, /http_upgrade_tls:/)
+    assert.match(vmessOut.text, /Host: "cdn\.example\.com"/)
+
+    // Vision 没有 VLESS Encryption 时不能写入不支持它的传输。
+    const visionNoEnc = parse('vless://11111111-2222-3333-4444-555555555555@vl.example.com:443?security=tls&type=ws&flow=xtls-rprx-vision&sni=vl.example.com#NoEnc')
+    assert.equal(generateEgern(visionNoEnc.nodes, scheme, { target: 'egern' }).skipped, 1)
+
+    const snellV6 = parse('proxies:\n  - name: E-Snell6\n    type: snell\n    server: sn.example.com\n    port: 443\n    psk: psk-0123456789ab\n    version: 6\n')
+    const snellOut = generateEgern(snellV6.nodes, scheme, { target: 'egern' })
+    assert.equal(snellOut.skipped, 0)
+    assert.match(snellOut.text, /version: 6/)
+    const obfsTls = parse('proxies:\n  - name: E-Snell5\n    type: snell\n    server: sn.example.com\n    port: 443\n    psk: psk-0123456789ab\n    version: 5\n    obfs-opts:\n      mode: tls\n')
+    assert.equal(generateEgern(obfsTls.nodes, scheme, { target: 'egern' }).skipped, 1)
+    const obfsHttp = parse('proxies:\n  - name: E-Snell5H\n    type: snell\n    server: sn.example.com\n    port: 443\n    psk: psk-0123456789ab\n    version: 5\n    obfs-opts:\n      mode: http\n      host: obfs.example.com\n')
+    const obfsOut = generateEgern(obfsHttp.nodes, scheme, { target: 'egern' })
+    assert.equal(obfsOut.skipped, 0)
+    assert.match(obfsOut.text, /obfs: "http"/)
+    assert.match(obfsOut.text, /obfs_host: "obfs\.example\.com"/)
+  })
+
+  check('mieru：Clash / mierus:// 解析，导出 mihomo / Stash / Loon / QuanX', () => {
+    const parsed = parse(`
+proxies:
+  - name: M1
+    type: mieru
+    server: m1.example.com
+    port-range: 2012-2022
+    transport: TCP
+    username: mu
+    password: mp
+    multiplexing: MULTIPLEXING_LOW
+    handshake-mode: HANDSHAKE_NO_WAIT
+`)
+    assert.equal(parsed.rejectedLineCount, 0)
+    const node = parsed.nodes[0]
+    assert.equal(node.kind, 'mieru')
+    assert.equal(node.port, 2012)
+    assert.deepEqual(node.mieru, {
+      transport: 'TCP', portRange: '2012-2022',
+      multiplexing: 'MULTIPLEXING_LOW', handshakeMode: 'HANDSHAKE_NO_WAIT',
+    })
+    const yamlText = generateClashYAML([node], scheme, { target: 'flclash' })
+    assert.ok(yamlText.includes('port-range: "2012-2022"'))
+    assert.ok(!/^\s+port: 2012$/m.test(yamlText))
+    assert.ok(yamlText.includes('transport: TCP'))
+    assert.ok(yamlText.includes('multiplexing: MULTIPLEXING_LOW'))
+    assert.equal(clashSkippedCount([node], 'flclash'), 0)
+    assert.equal(clashSkippedCount([node], 'clash'), 0)
+    assert.equal(clashSkippedCount([node], 'clash-verge'), 0)
+    assert.equal(clashSkippedCount([node], 'karing'), 1)
+    assert.equal(generateSurge([node], scheme).skipped, 1)
+    assert.equal(generateEgern([node], scheme, { target: 'egern' }).skipped, 1)
+    assert.equal(generateSingBox([node], scheme, { target: 'sing-box' }).skipped, 1)
+
+    // mierus:// 链接取 TCP 绑定；分享链接可无损往返。
+    const uri = parse('mierus://mu:mp@m1.example.com?profile=default&port=2012-2022&protocol=UDP&port=2012-2022&protocol=TCP&multiplexing=MULTIPLEXING_LOW&traffic-pattern=YWJjZA==#Mieru')
+    assert.equal(uri.nodes.length, 1)
+    assert.equal(uri.nodes[0].kind, 'mieru')
+    assert.equal(uri.nodes[0].port, 2012)
+    assert.equal(uri.nodes[0].mieru?.transport, 'TCP')
+    assert.equal(uri.nodes[0].mieru?.portRange, '2012-2022')
+    assert.equal(uri.nodes[0].mieru?.trafficPattern, 'YWJjZA==')
+    const shared = nodeShareText({ ...uri.nodes[0], rawURI: '' })
+    assert.ok(shared?.startsWith('mierus://'))
+    assert.equal(parse(shared!).nodes[0].mieru?.trafficPattern, 'YWJjZA==')
+    assert.equal(parse(shared!).nodes[0].name, 'Mieru')
+
+    const loon = generateLoon([uri.nodes[0]], scheme, { target: 'loon' })
+    assert.equal(loon.skipped, 0)
+    assert.match(loon.text, /mieru, m1\.example\.com, 2012, "mu", "mp"/)
+    assert.match(loon.text, /traffic-pattern=YWJjZA==/)
+    const loonParsed = parse(loon.text)
+    assert.equal(loonParsed.nodes.length, 1)
+    assert.equal(loonParsed.nodes[0].kind, 'mieru')
+    assert.equal(loonParsed.nodes[0].username, 'mu')
+    assert.equal(loonParsed.nodes[0].password, 'mp')
+    assert.equal(loonParsed.nodes[0].mieru?.transport, 'TCP')
+    assert.equal(loonParsed.nodes[0].mieru?.trafficPattern, 'YWJjZA==')
+    const quanxNode = { ...uri.nodes[0], mieru: { transport: 'TCP' as const } }
+    const quanx = generateQuanX([quanxNode], scheme, { target: 'quanx' })
+    assert.equal(quanx.skipped, 0)
+    assert.match(quanx.text, /mieru=m1\.example\.com:2012/)
+    assert.match(quanx.text, /udp-over-tcp=true/)
+    const quanxParsed = parse(quanx.text)
+    assert.equal(quanxParsed.nodes.length, 1)
+    assert.equal(quanxParsed.nodes[0].kind, 'mieru')
+    assert.equal(quanxParsed.nodes[0].username, 'mu')
+    assert.equal(quanxParsed.nodes[0].password, 'mp')
+    // QuanX 不接受 traffic-pattern；Loon / QuanX 只接受 TCP。
+    assert.equal(generateQuanX([uri.nodes[0]], scheme, { target: 'quanx' }).skipped, 1)
+    const udpNode = { ...uri.nodes[0], mieru: { transport: 'UDP' as const } }
+    assert.equal(generateLoon([udpNode], scheme, { target: 'loon' }).skipped, 1)
+    assert.equal(generateQuanX([udpNode], scheme, { target: 'quanx' }).skipped, 1)
+    const patterned = { ...udpNode, mieru: { transport: 'TCP' as const, trafficPattern: 'YWJj' } }
+    assert.equal(generateQuanX([patterned], scheme, { target: 'quanx' }).skipped, 1)
+
+    // 双方都有 port / port-range 或非法值必须拒绝。
+    const invalid = parse('proxies:\n  - name: Bad\n    type: mieru\n    server: m1.example.com\n    port: 2012\n    port-range: 2012-2022\n    username: mu\n    password: mp\n')
+    assert.equal(invalid.nodes.length, 0)
+    assert.equal(invalid.rejectedLineCount, 1)
+    const badTransport = parse('proxies:\n  - name: BadT\n    type: mieru\n    server: m1.example.com\n    port: 2012\n    transport: SCTP\n    username: mu\n    password: mp\n')
+    assert.equal(badTransport.nodes.length, 0)
   })
 
   if (failures) {

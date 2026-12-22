@@ -59,7 +59,6 @@ function ExplainPanel({
   scheme,
   nodes,
   policySelections,
-  latencyByNodeId,
   localRuleSets,
   showGroupEmoji,
   hostedBaseURL,
@@ -67,7 +66,6 @@ function ExplainPanel({
   scheme: RuleScheme
   nodes: ProxyNode[]
   policySelections: Record<string, string>
-  latencyByNodeId: Record<string, number | null>
   localRuleSets: LocalRuleSet[]
   showGroupEmoji: boolean
   hostedBaseURL?: string
@@ -80,9 +78,11 @@ function ExplainPanel({
   const [error, setError] = useState('')
   const ruleSetExclusions = useStore((state) => state.ruleSetExclusions)
 
+  // 测速结果只在真正执行解释时读取；否则批量测速期间每完成一个节点都会
+  // 触发整份方案重新编译（数千条规则），规则页会明显卡顿。
   const compiled = useMemo(
-    () => compileScheme({ scheme, nodes, policySelections, latencyByNodeId, localRuleSets, ruleSetExclusions, hostedBaseURL }),
-    [scheme, nodes, policySelections, latencyByNodeId, localRuleSets, ruleSetExclusions, hostedBaseURL],
+    () => compileScheme({ scheme, nodes, policySelections, latencyByNodeId: {}, localRuleSets, ruleSetExclusions, hostedBaseURL }),
+    [scheme, nodes, policySelections, localRuleSets, ruleSetExclusions, hostedBaseURL],
   )
   const compiledKey = `${scheme.id}|${scheme.updatedAt ?? 0}|${nodes.length}|${localRuleSets.map((set) => `${set.id}:${set.paused ? 1 : 0}`).join(',')}|${JSON.stringify(ruleSetExclusions)}`
 
@@ -108,7 +108,7 @@ function ExplainPanel({
     setShowAll(false)
     setShowAllPossible(false)
     // 5000+ 条规则时 50 行同步解释会阻塞主线程 0.3~0.5s，这里分帧计算并逐步展示。
-    const compiledNow = compiled
+    const compiledNow = { ...compiled, latencyByNodeId: useStore.getState().latencyByNodeId }
     const first = explainWith(compiledNow, lines[0])
     setResults([first])
     let cursor = 1
@@ -648,7 +648,6 @@ export function RulesToolsCard({
   scheme,
   nodes,
   policySelections,
-  latencyByNodeId,
   localRuleSets,
   preferRuleSets,
   showGroupEmoji,
@@ -660,7 +659,6 @@ export function RulesToolsCard({
   scheme?: RuleScheme
   nodes: ProxyNode[]
   policySelections: Record<string, string>
-  latencyByNodeId: Record<string, number | null>
   localRuleSets: LocalRuleSet[]
   preferRuleSets: boolean
   showGroupEmoji: boolean
@@ -702,7 +700,6 @@ export function RulesToolsCard({
           scheme={scheme}
           nodes={nodes}
           policySelections={policySelections}
-          latencyByNodeId={latencyByNodeId}
           localRuleSets={localRuleSets}
           showGroupEmoji={showGroupEmoji}
           hostedBaseURL={hostedBaseURL}

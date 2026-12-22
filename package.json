@@ -1,7 +1,7 @@
 {
   "name": "tower-web",
   "private": true,
-  "version": "0.5.2",
+  "version": "0.5.3",
   "license": "MIT",
   "description": "本地优先的代理订阅管理、测速与多客户端配置导出工具",
   "repository": {
@@ -24,7 +24,7 @@
   ],
   "type": "module",
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "concurrently -n server,web -c blue,green \"npm:server\" \"npm:web\"",

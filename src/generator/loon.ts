@@ -4,6 +4,7 @@
 import type { ProxyNode, RuleScheme } from '../models/types'
 import { confName } from './naming'
 import { nodeSupportedForTarget } from './nodeCapabilities'
+import { splitVLESSEncryption } from './surgeCapabilities'
 import {
   compileRuleLine,
   remoteGroupSelection,
@@ -22,14 +23,22 @@ function loonQuoted(value: string): string {
   return JSON.stringify(value.replace(/\r\n/g, ' ').replace(/\r/g, ' '))
 }
 
-/** Loon 文档统一使用 over-tls / tls-name；旧版别名不在生成器里继续写。 */
-function loonTlsParts(node: ProxyNode, overTls: boolean): string[] {
+/** Loon 3.5.4 起 TLS 节点统一写 sni；旧版的 tls-name 不再使用。 */
+function loonTlsParts(node: ProxyNode, overTls: boolean, grpc = false): string[] {
   const parts: string[] = []
   if (overTls) parts.push('over-tls=true')
-  if (node.sni) parts.push(`tls-name=${node.sni}`)
+  if (node.sni) parts.push(`sni=${node.sni}`)
   if (node.skipCertificateVerification) parts.push('skip-cert-verify=true')
-  if (node.alpn) parts.push(`alpn=${node.alpn}`)
+  const alpn = loonAlpn(node.alpn, grpc)
+  if (alpn) parts.push(`alpn=${alpn}`)
   return parts
+}
+
+/** gRPC 固定 HTTP/2，Loon 只认单独的 h2；其余传输原样写出。 */
+function loonAlpn(alpn: string | undefined, grpc: boolean): string | undefined {
+  const values = (alpn ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+  if (grpc) return values.length === 1 && values[0].toLowerCase() === 'h2' ? 'h2' : undefined
+  return values.length ? values.join(',') : undefined
 }
 
 /** Loon 的 Reality 指纹只认这几个 tls-profile；其他 uTLS 名称交给 Loon 默认值。 */
@@ -51,17 +60,60 @@ function loonRealityParts(node: ProxyNode): string[] {
   return parts
 }
 
-function loonTransportParts(node: ProxyNode): string[] {
-  const parts: string[] = []
-  if (node.transport === 'ws') {
-    parts.push('transport=ws', `path=${node.path || '/'}`)
-    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
-  } else if (node.transport === 'http') {
-    parts.push('transport=http', `path=${node.path || '/'}`)
-    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
-  } else if (node.transport === 'tcp' || node.transport === undefined) {
-    parts.push('transport=tcp')
+/** Loon 3.5.4 的传输限制；gRPC / XHTTP 上的 Vision 需要同时开启 VLESS Encryption。 */
+function loonTransportAllowed(node: ProxyNode, transport: string): boolean {
+  if (transport === '' || transport === 'tcp' || transport === 'raw') return true
+  const flow = (node.flow ?? '').trim()
+  const encrypted = !!node.vlessEncryption
+  if (transport === 'grpc') return !flow || (node.kind === 'vless' && encrypted)
+  if (transport === 'xhttp') {
+    if (node.kind !== 'vless') return false
+    if (flow && !encrypted) return false
+    const mode = (node.transportMode ?? '').trim().toLowerCase()
+    return ['', 'auto', 'packet-up', 'stream-up', 'stream-one'].includes(mode)
   }
+  // Loon 把 Trojan 的 transport=http 当成 WebSocket，因此只有 ws 是真实可用的。
+  if (node.kind === 'trojan') return transport === 'ws'
+  return ['ws', 'http'].includes(transport)
+}
+
+function loonTransportParts(node: ProxyNode): string[] {
+  const transport = (node.transport ?? 'tcp').toLowerCase()
+  if (transport === 'grpc') {
+    const parts = ['transport=grpc']
+    if (node.path) parts.push(`grpc-service-name=${loonQuoted(node.path)}`)
+    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    return parts
+  }
+  if (transport === 'xhttp') {
+    const parts = ['transport=xhttp', `path=${node.path || '/'}`]
+    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    const mode = (node.transportMode ?? '').trim().toLowerCase()
+    if (mode && mode !== 'auto') parts.push(`xhttp-mode=${mode}`)
+    return parts
+  }
+  if (transport === 'ws') {
+    const parts = ['transport=ws', `path=${node.path || '/'}`]
+    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    return parts
+  }
+  if (transport === 'http') {
+    const parts = ['transport=http', `path=${node.path || '/'}`]
+    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    return parts
+  }
+  return ['transport=tcp']
+}
+
+function loonVLESSEncryptionParts(node: ProxyNode): string[] {
+  const encryption = splitVLESSEncryption(node.vlessEncryption)
+  if (!encryption) return []
+  const parts = [
+    `encryption-mode=${encryption.mode}`,
+    `encryption-rtt=${encryption.rtt}`,
+    `encryption-public-keys=${encryption.publicKeys.join('.')}`,
+  ]
+  if (encryption.padding.length) parts.push(`encryption-padding=${encryption.padding.join('.')}`)
   return parts
 }
 
@@ -99,35 +151,75 @@ function loonNode(node: ProxyNode, name: string): string | undefined {
       return parts.join(', ')
     }
     case 'vmess': {
+      const transport = (node.transport ?? 'tcp').toLowerCase()
+      if (!loonTransportAllowed(node, transport)) return undefined
       const cipher = node.cipher && node.cipher !== 'auto' ? node.cipher : 'aes-128-gcm'
       const parts = [`${n} = VMess, ${host}, ${node.port}`, cipher, loonQuoted(node.uuid ?? '')]
       parts.push(...loonTransportParts(node), `alterId=${node.alterID ?? 0}`)
-      parts.push(...loonTlsParts(node, node.tls))
+      parts.push(...loonRealityParts(node))
+      parts.push(...loonTlsParts(node, node.tls, transport === 'grpc'))
+      // Loon 默认不转发 UDP，不写这一项时 VMess / VLESS 节点的 UDP 会静默丢失。
+      parts.push(`udp=${node.udpRelayEnabled ?? true}`)
       return parts.join(', ')
     }
     case 'vless': {
+      const transport = (node.transport ?? 'tcp').toLowerCase()
+      if (!loonTransportAllowed(node, transport)) return undefined
       const parts = [`${n} = VLESS, ${host}, ${node.port}`, loonQuoted(node.uuid ?? '')]
       parts.push(...loonTransportParts(node))
       if (node.flow) parts.push(`flow=${node.flow}`)
+      parts.push(...loonVLESSEncryptionParts(node))
       parts.push(...loonRealityParts(node))
-      parts.push(...loonTlsParts(node, node.tls))
+      parts.push(...loonTlsParts(node, node.tls, transport === 'grpc'))
+      parts.push(`udp=${node.udpRelayEnabled ?? true}`)
       return parts.join(', ')
     }
     case 'trojan': {
+      const transport = (node.transport ?? 'tcp').toLowerCase()
+      if (!loonTransportAllowed(node, transport)) return undefined
       const parts = [`${n} = Trojan, ${host}, ${node.port}`, loonQuoted(node.password ?? '')]
       parts.push(...loonTransportParts(node))
       parts.push(...loonRealityParts(node))
-      parts.push(...loonTlsParts(node, false))
+      parts.push(...loonTlsParts(node, false, transport === 'grpc'))
       if (node.udpRelayEnabled !== undefined) parts.push(`udp=${node.udpRelayEnabled}`)
       return parts.join(', ')
     }
     case 'hysteria2': {
       const parts = [`${n} = Hysteria2, ${host}, ${node.port}`, loonQuoted(node.password ?? '')]
-      if (node.sni) parts.push(`tls-name=${node.sni}`)
+      if (node.sni) parts.push(`sni=${node.sni}`)
       if (node.skipCertificateVerification) parts.push('skip-cert-verify=true')
-      if (node.obfs) parts.push(`obfs=${node.obfs}`)
-      if (node.obfsParam) parts.push(`obfs-password=${node.obfsParam}`)
+      if (node.obfs) {
+        const key = node.obfs.toLowerCase() === 'gecko' ? 'gecko-password' : 'salamander-password'
+        parts.push(`${key}=${node.obfsParam ?? ''}`)
+      }
       if (node.udpRelayEnabled !== undefined) parts.push(`udp=${node.udpRelayEnabled}`)
+      return parts.join(', ')
+    }
+    case 'snell': {
+      // Loon 3.5.4 (build 1017) 只接受 v4 / v5；PSK 必须加引号。
+      if (node.version !== 4 && node.version !== 5) return undefined
+      const parts = [`${n} = Snell, ${host}, ${node.port}`, loonQuoted(node.password ?? ''), `version=${node.version}`]
+      const obfs = (node.obfs ?? '').trim().toLowerCase()
+      if (obfs === 'http') {
+        parts.push('obfs-name=http')
+        if (node.obfsParam) parts.push(`obfs-host=${node.obfsParam}`)
+      }
+      parts.push(`udp=${node.udpRelayEnabled ?? true}`)
+      return parts.join(', ')
+    }
+    case 'mieru': {
+      // Loon 3.5.4 只支持 TCP 传输（由 mieruSupported 预先过滤 UDP）。
+      const parts = [`${n} = mieru, ${host}, ${node.port}`, loonQuoted(node.username ?? ''), loonQuoted(node.password ?? '')]
+      parts.push(`udp=${node.udpRelayEnabled ?? true}`)
+      if (node.mieru?.trafficPattern) parts.push(`traffic-pattern=${node.mieru.trafficPattern}`)
+      return parts.join(', ')
+    }
+    case 'anytls': {
+      const parts = [`${n} = anytls, ${host}, ${node.port}`, loonQuoted(node.password ?? '')]
+      parts.push(...loonRealityParts(node))
+      if (node.skipCertificateVerification) parts.push('skip-cert-verify=true')
+      if (node.sni) parts.push(`sni=${node.sni}`)
+      parts.push('udp=true')
       return parts.join(', ')
     }
     case 'wireguard': {
@@ -178,7 +270,7 @@ function loonNode(node: ProxyNode, name: string): string | undefined {
       return parts.join(', ')
     }
     default:
-      // snell / ssh / trusttunnel / masque / anytls / TUIC：Loon 无对应语法
+      // ssh / trusttunnel / masque / TUIC：Loon 无对应语法
       return undefined
   }
 }

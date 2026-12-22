@@ -40,7 +40,7 @@ import { lintScheme, lintSummary, type SchemeLintIssue } from './rules/schemeLin
 const localPrefs = createSafeStorage(browserStorage)
 
 // 地图与扫码只在对应面板出现时才加载，避免把 d3/map 和 jsQR 塞进首屏。
-const WorldMapSVG = lazy(() => import('./worldmap/WorldMapSVG').then((mod) => ({ default: mod.WorldMapSVG })))
+const WorldMapSVG = lazy(() => import('./worldmap/WorldMapSVG').then((mod) => ({ default: memo(mod.WorldMapSVG) })))
 const QrScanner = lazy(() => import('./components/QrScanner').then((mod) => ({ default: mod.QrScanner })))
 // 非默认页按需加载：规则 / 诊断 / 导出依赖大体积规则匹配与生成器，不进入首屏。
 const RulesTab = lazy(() => import('./pages/RulesTab').then((mod) => ({ default: mod.RulesTab })))
@@ -372,7 +372,7 @@ function AddSourceDialog({
         const clipLines = c.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
         if (clipBatch.urls.length > 0 && clipBatch.urls.length === clipLines.length) {
           setURL((v) => v || c); setMode('url')
-        } else if (/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(c)) {
+        } else if (/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|mierus|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(c)) {
           // 名称用函数式更新：读剪贴板是异步的，闭包里的 name 已经不是最新值。
           setText((v) => v || c); setMode('uri'); setName((v) => v || '单节点')
         }
@@ -414,7 +414,7 @@ function AddSourceDialog({
       setScanNotice('已识别扫码内容，并填入订阅地址。请检查后点击添加。')
       return
     }
-    if (/^(ss|ssr|vmess|vless|trojan|anytls|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|snell|ssh|socks5?|http|https):\/\/\S+/i.test(trimmed)) {
+    if (/^(ss|ssr|vmess|vless|trojan|anytls|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|mierus|snell|ssh|socks5?|http|https):\/\/\S+/i.test(trimmed)) {
       setText(trimmed)
       setName('扫码节点')
       setMode('uri')
@@ -502,7 +502,7 @@ function AddSourceDialog({
           return
         }
       } else if (mode === 'uri') {
-        if (!/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(text.trim()))
+        if (!/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|wireguard|wg|amneziawg|mierus|snell|ssh|anytls|socks5?|http|https):\/\/\S+/i.test(text.trim()))
           throw new Error('请输入有效的节点 URI（如 ss://、vless:// 等）')
         addSourceFromText(name.trim() || '单节点', text.trim())
         const state = useStore.getState()
@@ -1097,6 +1097,35 @@ function nodeMatchesKeyword(node: ProxyNode, needle: string): boolean {
   ].join(' ').toLowerCase().includes(needle)
 }
 
+/** 批量测速时限制昂贵视图的重绘频率：期间只保留最新值，间隔到后统一应用。 */
+function useThrottledValue<T>(value: T, intervalMs: number): T {
+  const [throttled, setThrottled] = useState(value)
+  const latestRef = useRef(value)
+  const timerRef = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    latestRef.current = value
+    if (Object.is(value, throttled) || timerRef.current !== undefined) return
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = undefined
+      setThrottled(latestRef.current)
+    }, intervalMs)
+  }, [value, throttled, intervalMs])
+  useEffect(() => () => {
+    if (timerRef.current !== undefined) window.clearTimeout(timerRef.current)
+  }, [])
+  return throttled
+}
+
+/** 地图每完成一个节点就整张重绘代价很高；测速期间把延迟表刷新压到约 4 次/秒。 */
+const MAP_LATENCY_REFRESH_MS = 250
+
+/** 测速队列每次结果都会换新数组；缓存 Set 让大量 NodeRow 的「测速中」查询保持 O(1)。 */
+let testingIdCache: { ids: string[]; set: Set<string> } | undefined
+function testingIdSet(ids: string[]): Set<string> {
+  if (testingIdCache?.ids !== ids) testingIdCache = { ids, set: new Set(ids) }
+  return testingIdCache.set
+}
+
 const NodeRow = memo(function NodeRow({
   node,
   onCountryClick,
@@ -1124,7 +1153,7 @@ const NodeRow = memo(function NodeRow({
   const latency = useStore((s) => s.latencyByNodeId[node.id])
   const method = useStore((s) => s.latencyMethodByNodeId[node.id])
   const probeError = useStore((s) => s.probeErrorByNodeId[node.id])
-  const testing = useStore((s) => s.testingNodeIds.includes(node.id))
+  const testing = useStore((s) => testingIdSet(s.testingNodeIds).has(node.id))
   const subscribedSourceName = useStore((s) => s.sources.find((src) => src.id === node.sourceID)?.name)
   const excluded = useStore((s) => {
     if (node.isManual) return node.isEnabled === false
@@ -1548,8 +1577,12 @@ function ManualNodesCard({
   )
 }
 
-function SourceCard({
+const EMPTY_LATENCY: Record<string, number | null> = {}
+const EMPTY_NODES: ProxyNode[] = []
+
+const SourceCard = memo(function SourceCard({
   id,
+  nodes,
   onCountryClick,
   onEditCountry,
   manageMode = false,
@@ -1560,25 +1593,22 @@ function SourceCard({
   onEdit,
 }: {
   id: string
+  nodes: ProxyNode[]
   onCountryClick?: (code: string | null) => void
   onEditCountry?: (node: ProxyNode) => void
   manageMode?: boolean
   checked?: boolean
-  onToggleChecked?: () => void
+  onToggleChecked?: (id: string) => void
   /** 订阅页的搜索词，用于过滤本卡片里的节点行。 */
   keyword?: string
   /** 低频操作（删除订阅）交给页面统一弹确认框。 */
   onRequestDelete?: (id: string, name: string) => void
   /** 修改名称、地址和请求设置。 */
-  onEdit?: () => void
+  onEdit?: (source: SubscriptionSource) => void
 }) {
   const source = useStore((s) => s.sources.find((x) => x.id === id))
-  const allNodes = useStore((s) => s.nodes)
-  const nodes = useMemo(() => allNodes.filter((n) => n.sourceID === id), [allNodes, id])
   const loading = useStore((s) => s.loadingSourceIDs.includes(id))
   const error = useStore((s) => s.errors[id])
-  const latencyMap = useStore((s) => s.latencyByNodeId)
-  const testingIds = useStore((s) => s.testingNodeIds)
   const refresh = useStore((s) => s.refreshSource)
   const setExclusions = useStore((s) => s.setSourceExclusions)
   const setSourceEnabled = useStore((s) => s.setSourceEnabled)
@@ -1607,6 +1637,35 @@ function SourceCard({
   }, [])
 
   const needle = keyword.trim().toLowerCase()
+  const real = useMemo(() => nodes.filter((n) => !n.isSubscriptionMetadata), [nodes])
+  const realIds = useMemo(() => real.map((n) => n.id), [real])
+  // 只订阅与本订阅相关的派生值：其它订阅的节点完成测速时这张卡片不会重渲染。
+  const testedCount = useStore((s) => {
+    let count = 0
+    for (const nodeId of realIds) if (s.latencyByNodeId[nodeId] !== undefined) count += 1
+    return count
+  })
+  const testingThisSource = useStore((s) => {
+    const testing = testingIdSet(s.testingNodeIds)
+    for (const nodeId of realIds) if (testing.has(nodeId)) return true
+    return false
+  })
+  const remainingThisSource = useStore((s) => {
+    const testing = testingIdSet(s.testingNodeIds)
+    let count = 0
+    for (const nodeId of realIds) if (testing.has(nodeId)) count += 1
+    return count
+  })
+  const currentTestingId = useStore((s) => {
+    const testing = testingIdSet(s.testingNodeIds)
+    for (const nodeId of realIds) {
+      if (testing.has(nodeId) && s.latencyByNodeId[nodeId] === undefined) return nodeId
+    }
+    return undefined
+  })
+  // 只有开启「延迟排序」时才需要整张延迟表；否则用稳定的空表避免测速期间重渲染。
+  const latencyMap = useStore((s) => (sortByLatency ? s.latencyByNodeId : EMPTY_LATENCY))
+
   useEffect(() => {
     if (needle) setExpanded(true)
   }, [needle])
@@ -1630,9 +1689,8 @@ function SourceCard({
 
   // 节点启用状态（排除列表）与“全选”三态复选框
   const excludedKeys = new Set(source?.excludedNodeKeys ?? [])
-  const realAll = nodes.filter((n) => !n.isSubscriptionMetadata)
-  const includedAll = realAll.filter((n) => !excludedKeys.has(nodeExactKey(n)))
-  const allIncluded = realAll.length > 0 && includedAll.length === realAll.length
+  const includedAll = real.filter((n) => !excludedKeys.has(nodeExactKey(n)))
+  const allIncluded = real.length > 0 && includedAll.length === real.length
   const someIncluded = includedAll.length > 0 && !allIncluded
   useEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = someIncluded
@@ -1641,17 +1699,11 @@ function SourceCard({
 
   if (!source) return null
   const sourceEnabled = isSourceEnabled(source)
-  const real = realAll
   const usage = subscriptionUsageSummary(source)
-  const thisSourceIds = real.map((n) => n.id)
-  const testingThisSource = testingIds.some((tid) => thisSourceIds.includes(tid))
-  const testedCount = thisSourceIds.filter((id) => latencyMap[id] !== undefined).length
   // 本轮已完成数 = 总数 - 队列里剩余数（比「累计已测」更能反映进度）
-  const remainingThisSource = thisSourceIds.filter((id) => testingIds.includes(id)).length
   const doneThisRun = real.length - remainingThisSource
   // 同一订阅里协议都相同时不显示协议列（例如整份都是 SSR）。
   const showKind = new Set(real.map((n) => n.kind)).size > 1
-  const currentTestingId = testingIds.find((tid) => thisSourceIds.includes(tid) && latencyMap[tid] === undefined)
   const currentTestingNode = currentTestingId ? real.find((n) => n.id === currentTestingId) : undefined
 
   const closeMenu = () => { if (menuRef.current) menuRef.current.open = false }
@@ -1665,7 +1717,7 @@ function SourceCard({
             <input
               type="checkbox"
               checked={checked}
-              onChange={() => onToggleChecked?.()}
+              onChange={() => onToggleChecked?.(id)}
               aria-label={`选择订阅「${source.name}」`}
               style={{ width: 18, height: 18 }}
             />
@@ -1708,7 +1760,7 @@ function SourceCard({
               <span className="switch-label">{sourceEnabled ? '已启用' : '已停用'}</span>
             </button>
             {sourceEnabled && (
-              <button className="btn" disabled={testingThisSource} onClick={() => startTesting(thisSourceIds)}>
+              <button className="btn" disabled={testingThisSource} onClick={() => startTesting(realIds)}>
                 {testingThisSource ? `测速中 ${doneThisRun}/${real.length}` : '全部测速'}
               </button>
             )}
@@ -1724,7 +1776,7 @@ function SourceCard({
             <details className="menu" ref={menuRef} onToggle={updateDetailsPlacement}>
               <summary className="icon-btn" aria-label="更多操作" title="更多操作">⋯</summary>
               <div className="menu-panel">
-                <button {...writeGuard(readOnly)} onClick={() => { closeMenu(); onEdit?.() }}>编辑订阅</button>
+                <button {...writeGuard(readOnly)} onClick={() => { closeMenu(); onEdit?.(source) }}>编辑订阅</button>
                 <button {...writeGuard(readOnly)} onClick={() => { setSourceEnabled(id, !sourceEnabled); closeMenu() }}>
                   {sourceEnabled ? '停用订阅' : '启用订阅'}
                 </button>
@@ -1845,7 +1897,7 @@ function SourceCard({
       )}
     </div>
   )
-}
+})
 
 function SubscriptionTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
   const sources = useStore((s) => s.sources)
@@ -1855,7 +1907,10 @@ function SubscriptionTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
   const allNodes = useStore((s) => s.nodes)
   const errors = useStore((s) => s.errors)
   const latencyRecord = useStore((s) => s.latencyByNodeId)
-  const latencyMap = useMemo(() => new Map(Object.entries(latencyRecord)) as Map<string, number | null>, [latencyRecord])
+  // 地图用节流后的延迟表：测速期间不会每完成一个节点就整张重绘，
+  // props 引用稳定时 memo 化的 WorldMapSVG 直接跳过渲染。
+  const mapLatencyRecord = useThrottledValue(latencyRecord, MAP_LATENCY_REFRESH_MS)
+  const latencyMap = useMemo(() => new Map(Object.entries(mapLatencyRecord)) as Map<string, number | null>, [mapLatencyRecord])
   const probeErrors = useStore((s) => s.probeErrorByNodeId)
   const testingIds = useStore((s) => s.testingNodeIds)
   const startTesting = useStore((s) => s.startTesting)
@@ -1926,14 +1981,25 @@ function SubscriptionTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
   const selectedAllDisabled = selectedSources.length > 0 && selectedSources.every((s) => !isSourceEnabled(s))
 
   const keyword = searchText.trim().toLowerCase()
+  // 一次分桶替代每个来源、每次按键都遍历全部节点；大订阅搜索更跟手。
+  const nodesBySource = useMemo(() => {
+    const grouped = new Map<string, ProxyNode[]>()
+    for (const node of allNodes) {
+      if (node.isManual || !node.sourceID) continue
+      const list = grouped.get(node.sourceID)
+      if (list) list.push(node)
+      else grouped.set(node.sourceID, [node])
+    }
+    return grouped
+  }, [allNodes])
   const filteredSources = useMemo(() => {
     if (!keyword) return sources
     return sources.filter((s) => {
       if (s.name.toLowerCase().includes(keyword)) return true
-      const srcNodes = allNodes.filter((n) => n.sourceID === s.id)
-      return srcNodes.some((n) => nodeMatchesKeyword(n, keyword))
+      const srcNodes = nodesBySource.get(s.id)
+      return !!srcNodes?.some((n) => nodeMatchesKeyword(n, keyword))
     })
-  }, [sources, allNodes, keyword])
+  }, [sources, nodesBySource, keyword])
 
   const manualNodes = useMemo(
     () => allNodes.filter((node) => node.isManual),
@@ -1945,14 +2011,17 @@ function SubscriptionTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
   )
   const hasContent = sources.length > 0 || manualNodes.length > 0
 
-  const toggleSource = (id: string) => {
+  const toggleSource = useCallback((id: string) => {
     setCheckedSources((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
-  }
+  }, [])
+  const requestSourceDelete = useCallback((id: string, name: string) => {
+    setPendingDelete({ ids: [id], label: `「${name}」` })
+  }, [])
   const exitManageMode = () => {
     setManageMode(false)
     setCheckedSources(new Set())
@@ -1976,6 +2045,11 @@ function SubscriptionTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
     })
   }, [sources, allNodes, enabled.length, manualNodes.length, errors])
   const enabledIds = useMemo(() => enabled.map((n) => n.id), [enabled])
+  const toggleMapTesting = useCallback(() => {
+    const state = useStore.getState()
+    if (state.testingNodeIds.length > 0) state.stopTesting()
+    else state.startTesting(enabledIds)
+  }, [enabledIds])
   const nodeCountries = useMemo(() => {
     const set = new Set<string>()
     for (const n of enabled) {
@@ -2487,14 +2561,15 @@ function SubscriptionTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
         <SourceCard
           key={s.id}
           id={s.id}
+          nodes={nodesBySource.get(s.id) ?? EMPTY_NODES}
           keyword={searchText}
           onCountryClick={setSelectedCode}
           onEditCountry={setEditingCountryNode}
           manageMode={manageMode}
           checked={checkedSources.has(s.id)}
-          onToggleChecked={() => toggleSource(s.id)}
-          onRequestDelete={(id, name) => setPendingDelete({ ids: [id], label: `「${name}」` })}
-          onEdit={() => setEditingSource(s)}
+          onToggleChecked={toggleSource}
+          onRequestDelete={requestSourceDelete}
+          onEdit={setEditingSource}
         />
       ))}
       {manualNodes.length > 0 && (
@@ -2574,10 +2649,7 @@ function SubscriptionTab({ onGo }: { onGo?: (tab: TabKey) => void }) {
               selectedCode={selectedCode}
               onSelect={setSelectedCode}
               testing={testingAny}
-              onTest={() => {
-                if (testingAny) stopTesting()
-                else startTesting(enabledIds)
-              }}
+              onTest={toggleMapTesting}
             />
           </Suspense>
         </div>

@@ -176,6 +176,15 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
       parts.push(`tag=${tag}`)
       return parts.join(', ')
     }
+    case 'mieru': {
+      // sample.conf：纯 TCP mieru；UDP 中继走 mieru 自己的 UDP-over-TCP，两个键成对出现。
+      const parts = [`mieru=${addr}`, `username=${node.username ?? ''}`, `password=${node.password ?? ''}`]
+      const udp = node.udpRelayEnabled !== false
+      parts.push(`udp-relay=${udp ? 'true' : 'false'}`)
+      if (udp) parts.push('udp-over-tcp=true')
+      parts.push(`tag=${tag}`)
+      return parts.join(', ')
+    }
     default:
       // snell / wireguard / ssh / tuic / anytls：QuanX 无对应语法
       return undefined

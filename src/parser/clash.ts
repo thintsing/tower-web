@@ -4,7 +4,7 @@
 import { parse as parseYAML } from 'yaml'
 import type { AmneziaWGOptions, MASQUEOptions, ProxyKind, ProxyNode, ShadowTLSOptions } from '../models/types'
 import { isValidTrustTunnelAuthKey, normalizedSNI } from '../models/types'
-import { boolString, mbps, nextNodeID, normalizedHost, normalizedName, normalizedTransport, snellModeValue } from './util'
+import { boolString, mbps, mieruPortRangeStart, nextNodeID, normalizeMieruOptions, normalizedHost, normalizedName, normalizedTransport, snellModeValue } from './util'
 
 const CLASH_KINDS: Record<string, ProxyKind> = {
   ss: 'ss',
@@ -26,6 +26,7 @@ const CLASH_KINDS: Record<string, ProxyKind> = {
   trusttunnel: 'trusttunnel',
   'trust-tunnel': 'trusttunnel',
   masque: 'masque',
+  mieru: 'mieru',
 }
 
 const AMNEZIA_FIELDS = ['jc', 'jmin', 'jmax', 's1', 's2', 's3', 'h1', 'h2', 'h3', 'h4'] as const
@@ -65,6 +66,8 @@ function clashProxy(entry: unknown, sourceID?: string, hosts?: Map<string, strin
   if (!type) return undefined
   const kind = CLASH_KINDS[type]
   if (!kind) return undefined
+  // mieru 允许只写 port-range（不写 port），不能走下面共用的端口校验。
+  if (kind === 'mieru') return mieruClashProxy(d, sourceID)
   const rawServer = str(d['server'])
   const port = Number(str(d['port']))
   if (!rawServer || !Number.isInteger(port) || port < 1 || port > 65535) return undefined
@@ -314,6 +317,54 @@ function vlessEncryption(value: string | undefined): string | undefined {
   const v = value?.trim()
   if (!v || v.toLowerCase() === 'none') return undefined
   return v
+}
+
+/** mihomo / Stash `type: mieru`；无法完整表达的字段直接拒绝整个节点。 */
+function mieruClashProxy(d: Record<string, unknown>, sourceID?: string): ProxyNode | undefined {
+  const rawServer = str(d['server'])
+  if (!rawServer) return undefined
+  const portRange = str(d['port-range'])?.trim().replace(/^['"]+|['"]+$/g, '') || undefined
+  const portText = str(d['port'])
+  const explicitPort = portText !== undefined ? Number(portText) : undefined
+  // mihomo 不允许 port 与 port-range 同时出现，也不允许两者都缺省。
+  if ((explicitPort === undefined) === (portRange === undefined)) return undefined
+  let port: number
+  if (explicitPort !== undefined) {
+    if (!Number.isInteger(explicitPort) || explicitPort < 1 || explicitPort > 65535) return undefined
+    port = explicitPort
+  } else {
+    const start = mieruPortRangeStart(portRange!)
+    if (start === undefined) return undefined
+    port = start
+  }
+  const options = normalizeMieruOptions({
+    transport: str(d['transport']),
+    portRange,
+    multiplexing: str(d['multiplexing']),
+    handshakeMode: str(d['handshake-mode']),
+    trafficPattern: str(d['traffic-pattern']),
+  })
+  if (!options) return undefined
+  const username = str(d['username'])
+  const password = str(d['password'])
+  if (!username || !password) return undefined
+  const server = normalizedHost(rawServer)
+  const id = nextNodeID()
+  return {
+    id,
+    sourceID,
+    kind: 'mieru',
+    name: normalizedName(str(d['name']), `mieru · ${server}`),
+    server,
+    port,
+    username,
+    password,
+    udpRelayEnabled: d['udp'] !== undefined ? boolString(str(d['udp'])) : undefined,
+    mieru: options,
+    tls: false,
+    skipCertificateVerification: false,
+    rawURI: `clash://local/${id}`,
+  }
 }
 
 /** 顶层 `hosts:` 表：key 为域名规则，value 为目标主机名或 IP。 */

@@ -5,7 +5,7 @@ import { CLIENTS, type ClientTarget, type ExportContentMode, type TailnetConnect
 import { isIPv6CIDR, tailnetHostname, tailnetPolicyName, tailnetStableSlug, TAILNET_IPV4_RANGE, TAILNET_IPV6_RANGE } from '../models/tailnet'
 import { yaml } from './naming'
 
-export type TailnetFlavor = 'surge' | 'stash' | 'mihomo' | 'singBox'
+export type TailnetFlavor = 'surge' | 'loon' | 'stash' | 'mihomo' | 'singBox'
 
 interface TailnetProfile {
   flavor: TailnetFlavor
@@ -18,6 +18,8 @@ export function tailnetFlavor(target: ClientTarget): TailnetFlavor | undefined {
     case 'surge':
     case 'surge-mac':
       return 'surge'
+    case 'loon':
+      return 'loon'
     case 'clash':
       return 'stash'
     case 'clash-apple':
@@ -97,7 +99,8 @@ function stashNote(exportItem: TailnetExport, name: string, targetName: string):
 }
 
 function tailnetNotes(profile: TailnetProfile, exportItem: TailnetExport, name: string): string[] {
-  if (profile.flavor === 'surge') return []
+  // Surge 在策略编辑器里登录；Loon 首次使用时通过通知打开浏览器登录，都不强制 Auth Key。
+  if (profile.flavor === 'surge' || profile.flavor === 'loon') return []
   const notes: string[] = []
   if (!exportItem.authKey) {
     notes.push(profile.flavor === 'stash'
@@ -130,6 +133,32 @@ function surgeText(text: string, exportItem: TailnetExport, name: string, hostna
   section.push(`hostname = ${hostname}`)
   while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
   return [...lines, ...section].join('\n') + '\n'
+}
+
+/** Loon 3.5.4 (1016)：`名称 = tailscale,auth-key="…",hostname=…`，规则放在 [Rule] 最前。 */
+function loonText(text: string, exportItem: TailnetExport, name: string, hostname: string): string {
+  const connection = exportItem.connection
+  const lines = text.split('\n')
+  const fields = [`${name} = tailscale`]
+  if (exportItem.authKey) fields.push(`auth-key=${JSON.stringify(exportItem.authKey)}`)
+  if (connection.controlURLString) fields.push(`control-url=${JSON.stringify(connection.controlURLString)}`)
+  fields.push(`hostname=${hostname}`, 'accept-routes=true')
+  const policy = fields.join(',')
+  const proxyIndex = lines.findIndex((line) => line === '[Proxy]')
+  if (proxyIndex >= 0) {
+    lines.splice(proxyIndex + 1, 0, policy)
+  } else {
+    const anchor = lines.findIndex(
+      (line) => line === '[Remote Proxy]' || line === '[Proxy Group]' || line === '[Rule]',
+    )
+    if (anchor >= 0) lines.splice(anchor, 0, '[Proxy]', policy, '')
+    else lines.push('[Proxy]', policy, '')
+  }
+  const rules = ruleLines(connection, name)
+  const ruleIndex = lines.findIndex((line) => line === '[Rule]')
+  if (ruleIndex >= 0) lines.splice(ruleIndex + 1, 0, ...rules)
+  else lines.push('', '[Rule]', ...rules)
+  return lines.join('\n')
 }
 
 function insertYamlEntry(lines: string[], entry: string[]): void {
@@ -241,7 +270,7 @@ function singBoxText(text: string, exportItem: TailnetExport, name: string, host
 
 function existingNames(text: string, flavor: TailnetFlavor): Set<string> {
   const names = new Set<string>(['DIRECT', 'REJECT', 'direct', 'reject'])
-  if (flavor === 'surge') {
+  if (flavor === 'surge' || flavor === 'loon') {
     let inPolicySection = false
     for (const line of text.split('\n')) {
       if (line.startsWith('[')) {
@@ -296,6 +325,9 @@ function applyWithProfile(
     switch (profile.flavor) {
       case 'surge':
         content = surgeText(content, exportItem, name, hostname)
+        break
+      case 'loon':
+        content = loonText(content, exportItem, name, hostname)
         break
       case 'stash':
       case 'mihomo':

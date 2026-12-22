@@ -2,7 +2,7 @@
 // ConfigurationGenerator.swift. These checks keep Tower from emitting a
 // configuration that a client accepts but can never connect with.
 import type { ClientTarget, ProxyKind, ProxyNode } from '../models/types'
-import { surgeAcceptsTrustTunnelAuthKey, surgeAcceptsVLESS, surgeAcceptsVLESSEncryption, type SurgeTier } from './surgeCapabilities'
+import { splitVLESSEncryption, surgeAcceptsTrustTunnelAuthKey, surgeAcceptsVLESS, surgeAcceptsVLESSEncryption, type SurgeTier } from './surgeCapabilities'
 
 const MIHOMO_TARGETS = new Set<ClientTarget>([
   'clash-verge', 'clashmac', 'flclash', 'mihomo-party', 'clash-mi', 'clash-apple',
@@ -93,6 +93,19 @@ export function snellVersionSupported(node: ProxyNode, target?: ClientTarget): b
     if (![4, 5].includes(version)) return false
     return !obfs || obfs === 'none' || obfs === 'http'
   }
+  if (target === 'loon') {
+    // Loon 3.5.4 (build 1017) 只接受显式的 v4 / v5，obfs 只有 none / http。
+    if (node.version !== 4 && node.version !== 5) return false
+    if (obfs && obfs !== 'none' && obfs !== 'http') return false
+    if (node.obfsParam && /[\s,"'\\#;]/.test(node.obfsParam)) return false
+    return true
+  }
+  if (target === 'egern') {
+    // Egern 2.22 新增 Snell v6；拒绝 v4/v5 + TLS obfs（服务端本来就只支持 HTTP）。
+    if (version < 1 || version > 6) return false
+    if ([4, 5].includes(version) && obfs === 'tls') return false
+    return true
+  }
   return true
 }
 
@@ -127,7 +140,7 @@ export function egernAcceptsShadowsocksR(node: ProxyNode): boolean {
     && allowed(node.obfs, EGERN_SSR_OBFS)
 }
 
-/** Xray VLESS encryption is only verified on mihomo-family targets and Surge betas. */
+/** Xray VLESS encryption is only verified on mihomo-family targets, Surge betas, Loon 3.5.4 and Egern 2.22. */
 export function vlessEncryptionSupported(
   node: ProxyNode,
   target?: ClientTarget,
@@ -137,6 +150,8 @@ export function vlessEncryptionSupported(
   if (target === 'surge' || target === 'surge-mac') {
     return !!surgeTier && surgeTier >= 2 && surgeAcceptsVLESSEncryption(node.vlessEncryption)
   }
+  if (target === 'loon') return !!splitVLESSEncryption(node.vlessEncryption)
+  if (target === 'egern') return surgeAcceptsVLESSEncryption(node.vlessEncryption)
   return !target || MIHOMO_TARGETS.has(target)
 }
 
@@ -160,8 +175,9 @@ const SURFBOARD_CIPHERS = new Set([
 /**
  * Surfboard 读 Surge 配置，但手册覆盖的代理比 Surge 少：SSH / TrustTunnel /
  * MASQUE 未知类型会让整份配置导入失败，VMess / Trojan 只支持 WebSocket，
- * SS 不写 ShadowTLS，Snell 最高 5，WireGuard 必须带 dns-server / mtu 且
- * 没有保留字节。未知节点跳过并计数，而不是交给 Surfboard 猜。
+ * SS 不写 ShadowTLS，Snell 支持 1–6（v6 要求 PSK 12–255 字节），WireGuard
+ * 必须带 dns-server / mtu 且没有保留字节。未知节点跳过并计数，而不是交给
+ * Surfboard 猜。
  */
 export function surfboardNodeSupported(node: ProxyNode): boolean {
   if (!SURFBOARD_KINDS.has(node.kind)) return false
@@ -174,8 +190,16 @@ export function surfboardNodeSupported(node: ProxyNode): boolean {
       const cipher = normalizedCipher(node)
       return !cipher || SURFBOARD_CIPHERS.has(cipher)
     }
-    case 'snell':
-      return (node.version ?? 1) >= 1 && (node.version ?? 1) <= 5
+    case 'snell': {
+      if (node.shadowTLS || node.plugin === 'shadow-tls') return false
+      const version = node.version ?? 1
+      if (version < 1 || version > 6) return false
+      // Surfboard 没声明 v6 的 mode 字段；非默认模式跳过而不是写未知键。
+      if (version === 6 && node.snellMode) return false
+      if (version !== 6) return true
+      const pskBytes = new TextEncoder().encode(node.password ?? '').length
+      return pskBytes >= 12 && pskBytes <= 255
+    }
     case 'wireguard': {
       const reserved = (node.wireGuardReserved ?? '').replace(/[[\]\s"']/g, '')
       return !reserved && !!(node.wireGuardDNS ?? '').trim() && node.wireGuardMTU !== undefined
@@ -189,6 +213,25 @@ export function surfboardNodeSupported(node: ProxyNode): boolean {
 export function amneziaWGSupported(node: ProxyNode, target?: ClientTarget): boolean {
   if (!node.wireGuardAmnezia) return true
   return mihomoTarget(target)
+}
+
+/**
+ * mieru：Loon 3.5.4 只支持 TCP 传输；Quantumult X 的 sample.conf 只支持
+ * 纯 TCP，且没有 traffic-pattern 字段，CSV 字段里也不能出现分隔符。
+ */
+export function mieruSupported(node: ProxyNode, target?: ClientTarget): boolean {
+  if (node.kind !== 'mieru') return true
+  const transport = node.mieru?.transport ?? 'TCP'
+  if (target === 'loon') return transport === 'TCP'
+  if (target === 'quanx') {
+    const username = node.username ?? ''
+    const password = node.password ?? ''
+    return transport === 'TCP'
+      && node.mieru?.trafficPattern == null
+      && !LOON_DELIMITERS.test(username)
+      && !LOON_DELIMITERS.test(password)
+  }
+  return true
 }
 
 function hasShadowTLS(node: ProxyNode): boolean {
@@ -227,7 +270,9 @@ export function hysteria2ObfsSupported(node: ProxyNode, target?: ClientTarget): 
   // 会得到无法加载的策略，因此 iOS 目标宁可跳过该节点。
   if (target === 'surge') return false
   if (target && ['surge-mac', 'shadowrocket', 'loon'].includes(target)) {
-    if (obfs.type !== 'salamander') return false
+    // Loon 3.5.4 新增 Gecko；Surge / Shadowrocket 仍只有 Salamander。
+    const allowed = target === 'loon' ? ['salamander', 'gecko'] : ['salamander']
+    if (!allowed.includes(obfs.type)) return false
     if (target === 'loon' && LOON_DELIMITERS.test(obfs.password)) return false
     if (target === 'surge-mac' && (obfs.password.includes(',') || /[\r\n]/.test(obfs.password))) return false
   }
@@ -337,6 +382,10 @@ export function nodeSupportedForTarget(
     && hysteria2ObfsSupported(node, target)
     && socksTLSSupported(node, target)
     && amneziaWGSupported(node, target)
+    && mieruSupported(node, target)
+    // Loon 只有 VMess / VLESS / Trojan / AnyTLS 接受 Reality 字段；
+    // SOCKS5 / HTTP 带上 public-key 导出后连不上，宁可跳过并计数。
+    && !(target === 'loon' && !!node.realityPublicKey && (node.kind === 'socks5' || node.kind === 'http'))
     && trustTunnelAuthKeySupported(node, target)
     && (node.kind !== 'ssr' || target !== 'egern' || egernAcceptsShadowsocksR(node))
 }
@@ -365,6 +414,8 @@ function protocolTransport(node: ProxyNode): NodeTransportLayer {
       return 'quic'
     case 'wireguard':
       return 'udp'
+    case 'mieru':
+      return node.mieru?.transport === 'UDP' ? 'udp' : 'tcp'
     case 'trusttunnel':
       return node.trustTunnel?.quic ? 'quic' : 'tcp'
     case 'masque':
@@ -401,6 +452,8 @@ function protocolUdpForwarding(node: ProxyNode): UdpForwardingSupport {
     case 'masque':
     case 'socks5':
       return 'supported'
+    case 'mieru':
+      return node.udpRelayEnabled === false ? 'unsupported' : 'supported'
     default:
       return 'unknown'
   }

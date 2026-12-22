@@ -2,7 +2,7 @@
 // Persisted to localStorage; nothing leaves the machine except the
 // subscription fetches the user explicitly triggers (via /api/fetch).
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
+import { persist } from 'zustand/middleware'
 import type { AppState, BuiltinSchemeOverrideRef, BuiltinSchemeSnapshot, BuiltinSchemeSnapshotContent, ClientTarget, ExportContentMode, LatencyTestMethod, LatencyTestMode, LocalRuleSet, NodeNameFilterSettings, ProxyKind, ProxyNode, RuleScheme, RuleSetExclusionTable, SubscriptionRequestOptions, SubscriptionSource, SubscriptionUsage, TailnetConnection } from './models/types'
 import { usageFieldsFrom, withNormalizedSNI } from './models/types'
 import { isBuiltinSchemeSnapshotValid, writeBuiltinSchemeSnapshot } from './rules/schemeSnapshots'
@@ -16,7 +16,7 @@ import { mergeUsage, parse, parseUserinfoHeader } from './parser'
 import { apiFetch } from './util/apiAuth'
 import { nodeTransportCapability } from './generator/nodeCapabilities'
 import { newID } from './util/browser'
-import { browserStorage, createPersistStorage, storageNeedsCompaction } from './util/localStore'
+import { browserStorage, createCompressedJSONStorage, storageNeedsCompaction } from './util/localStore'
 import { isWorkspaceReadOnly } from './util/workspaceLock'
 import { WORKSPACE_STATE_KEYS } from './workspaceKeys'
 import { DEMO_MODE, STORE_KEY } from './demo/demoMode'
@@ -488,6 +488,20 @@ function carriedOverExclusions(
   return [...carried]
 }
 
+const normalizedNodesCache: { input?: ProxyNode[]; output?: ProxyNode[] } = {}
+
+/** 只在确有 SNI 需要规范化时复制节点数组；其余情况复用原数组，便于持久化比较引用。 */
+function persistedNodes(nodes: ProxyNode[]): ProxyNode[] {
+  if (normalizedNodesCache.input === nodes && normalizedNodesCache.output) {
+    return normalizedNodesCache.output
+  }
+  const mapped = nodes.map(withNormalizedSNI)
+  const changed = mapped.some((node, index) => node !== nodes[index])
+  normalizedNodesCache.input = nodes
+  normalizedNodesCache.output = changed ? mapped : nodes
+  return normalizedNodesCache.output
+}
+
 /**
  * 本机持久化与备份共用的字段。
  * 不包含测速结果、瞬时错误、Tailscale Auth Key 和已发布订阅 token。
@@ -495,7 +509,7 @@ function carriedOverExclusions(
 export function persistedSnapshot(s: Store): PersistedData {
   return {
     sources: s.sources,
-    nodes: s.nodes.map(withNormalizedSNI),
+    nodes: persistedNodes(s.nodes),
     selectedSchemeID: s.selectedSchemeID,
     policySelections: s.policySelections,
     customSchemes: s.customSchemes,
@@ -1318,8 +1332,8 @@ export const useStore = create<Store>()(
       // 示例模式使用独立命名空间，避免虚构节点混进真实工作区。
       name: STORE_KEY,
       // 配额满时只标记状态、不抛出：否则每个 set() 都会让界面操作失败。
-      // 大工作区压缩后写入；内容未变的重复 set() 会跳过写盘。
-      storage: createJSONStorage(() => createPersistStorage(browserStorage)),
+      // 大工作区压缩后写入；持久化字段引用未变时直接跳过序列化与写盘。
+      storage: createCompressedJSONStorage<PersistedData>(browserStorage),
       partialize: persistedSnapshot,
       // 旧版本快照可能缺少 excludedNodeKeys / isEnabled，必须在这里补齐，
       // 否则渲染和刷新会读到 undefined 直接抛错。

@@ -9,7 +9,7 @@ export function RulesToolsSection({ controller, onGo }: {
   onGo?: (tab: TabKey) => void
 }) {
   const {
-    scheme, enabledForRules, policySelections, latencyByNodeId, localRuleSets,
+    scheme, enabledForRules, policySelections, localRuleSets,
     preferRuleSets, showGroupEmoji, ruleSetVersionHistory, hostedBaseURL,
     locateLintIssue,
   } = controller
@@ -25,7 +25,6 @@ export function RulesToolsSection({ controller, onGo }: {
           scheme={scheme}
           nodes={enabledForRules}
           policySelections={policySelections}
-          latencyByNodeId={latencyByNodeId}
           localRuleSets={localRuleSets}
           preferRuleSets={preferRuleSets}
           showGroupEmoji={showGroupEmoji}
