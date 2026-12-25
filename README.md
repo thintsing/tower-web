@@ -423,6 +423,11 @@ Dockerfile / docker-compose.yml  容器镜像与本地编排
 
 ## 版本更新
 
+### v0.5.4（2026-12-26）
+
+- 修复 Clash YAML 导出在 Reality + `fingerprint` 节点上重复写入 `client-fingerprint` 键，导致 Clash Verge 等严格 YAML 解析器报 `the remote profile data is invalid yaml` 的问题。
+- 新增 Clash YAML 严格解析回归自检，覆盖 `clash-verge` / `clash` / `shadowrocket` / `karing` 与默认目标。
+
 ### v0.5.3（2026-12-22）
 
 - 运行环境升级到 Node ≥ 22.12（CI 使用 Node 24）；升级依赖并修复全部已知安全漏洞（`npm audit` 0）。

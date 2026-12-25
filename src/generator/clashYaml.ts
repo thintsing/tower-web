@@ -176,8 +176,9 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
     if (mlkem && (mihomoTarget(target) || target === 'pharos')) {
       lines.push('      support-x25519mlkem768: true')
     }
-    // mihomo defaults the fingerprint when REALITY is on but absent.
-    lines.push(`    client-fingerprint: ${yaml(node.fingerprint ?? 'chrome')}`)
+    // 有指纹时由 clientFP() 统一写一次；这里只补缺省值，避免出现重复的
+    // client-fingerprint 键（严格 YAML 解析器会判定整份配置非法）。
+    if (!node.fingerprint) lines.push('    client-fingerprint: "chrome"')
   }
   const transport = () => {
     lines.push(`    tls: ${node.tls}`)

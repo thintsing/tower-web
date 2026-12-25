@@ -1,6 +1,7 @@
 // 自检：TrustTunnel / SSH / MASQUE / WireGuard / AnyTLS 的解析与跨客户端降级。
 // 用法：npm run selfcheck:protocols
 import assert from 'node:assert/strict'
+import { parseDocument } from 'yaml'
 import { CLIENTS, subFormatFor, type ProxyNode, type RuleScheme } from '../src/models/types'
 import { parse } from '../src/parser'
 import { generateConfig } from '../src/generator'
@@ -1503,6 +1504,25 @@ proxies:
     assert.equal(obfsOut.skipped, 0)
     assert.match(obfsOut.text, /obfs: "http"/)
     assert.match(obfsOut.text, /obfs_host: "obfs\.example\.com"/)
+  })
+
+  check('Clash YAML 严格解析：REALITY + fingerprint 不产生重复键', () => {
+    const reality = parse('vless://11111111-2222-3333-4444-555555555555@r.example.com:443?security=reality&sni=www.example.com&pbk=pub&sid=abcd&fp=chrome&flow=xtls-rprx-vision&type=tcp#Reality')
+    assert.equal(reality.nodes.length, 1)
+    for (const target of ['clash-verge', 'clash', 'shadowrocket', 'karing', undefined] as const) {
+      const text = generateClashYAML(reality.nodes, scheme, target ? { target } : {})
+      const doc = parseDocument(text)
+      assert.deepEqual(doc.errors.map((error) => error.message), [], `${target ?? 'default'} 生成的 YAML 必须严格合法`)
+      const proxies = (doc.toJS() as { proxies?: Array<Record<string, unknown>> }).proxies ?? []
+      assert.equal(proxies.length, 1)
+      assert.equal(proxies[0]['client-fingerprint'], 'chrome')
+      assert.ok(proxies[0]['reality-opts'])
+    }
+    // 没有指纹时仍补缺省 chrome，且只出现一次。
+    const noFp = { ...reality.nodes[0], fingerprint: undefined as string | undefined }
+    const noFpText = generateClashYAML([noFp], scheme, { target: 'clash-verge' })
+    assert.equal(parseDocument(noFpText).errors.length, 0)
+    assert.equal((noFpText.match(/client-fingerprint:/g) ?? []).length, 1)
   })
 
   check('mieru：Clash / mierus:// 解析，导出 mihomo / Stash / Loon / QuanX', () => {
