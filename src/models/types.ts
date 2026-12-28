@@ -238,6 +238,51 @@ export function withNormalizedSNI(node: ProxyNode): ProxyNode {
   return sni === node.sni ? node : { ...node, sni }
 }
 
+function isIPAddress(value: string): boolean {
+  const candidate = value.trim().replace(/^\[|\]$/g, '')
+  const parts = candidate.split('.')
+  if (parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) {
+    return true
+  }
+  return candidate.includes(':') && /^[0-9a-f:.%]+$/i.test(candidate)
+}
+
+function isDNSHost(value: string): boolean {
+  return value.length > 0
+    && value.includes('.')
+    && !value.startsWith('*.')
+    && !/\s/.test(value)
+    && !value.includes('/')
+    && !value.includes(':')
+    && !isIPAddress(value)
+}
+
+/**
+ * 生成配置 / 分享链接时该写的 HTTP Host。
+ *
+ * 显式 `hostHeader` 永远优先。部分订阅只把 CDN 域名写在 SNI 里、省略 Host：
+ * Xray / sing-box 会按 Host → SNI → 服务器地址回退，而 mihomo 的 VMess / VLESS
+ * 会直接用服务器地址。服务器是 IP 时一律补 SNI；服务器是域名时只给分享链接
+ * 来的节点补（Clash 订阅是按 mihomo 语义写的，不擅自改）。
+ */
+export function exportableTransportHost(node: ProxyNode): string | undefined {
+  const explicit = node.hostHeader?.trim()
+  if (explicit) return explicit
+  if (node.kind !== 'vless' && node.kind !== 'vmess' && node.kind !== 'trojan') return undefined
+  if (node.realityPublicKey || !node.tls) return undefined
+  const transport = (node.transport ?? '').toLowerCase()
+  if (transport !== 'ws' && transport !== 'httpupgrade') return undefined
+  const server = node.server.trim()
+  const rawURI = (node.rawURI ?? '').trim()
+  const fromShareLink = /^(vless|vmess|trojan):\/\//i.test(rawURI)
+    || (node.isManual === true && !rawURI.toLowerCase().startsWith('clash://local/'))
+  if (!isIPAddress(server) && !fromShareLink) return undefined
+  const sni = node.sni?.trim()
+  if (!sni || !isDNSHost(sni)) return undefined
+  if (sni.toLowerCase() === server.toLowerCase()) return undefined
+  return sni
+}
+
 export interface SubscriptionUsage {
   upload?: number
   download?: number

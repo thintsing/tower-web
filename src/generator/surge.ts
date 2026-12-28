@@ -15,6 +15,8 @@ import { surfboardNodeSupported } from './nodeCapabilities'
 import { nodeSupportedForTarget } from './nodeCapabilities'
 import { surgeAcceptsVLESS, surgeAcceptsVLESSEncryption, type SurgeTier } from './surgeCapabilities'
 import { withPolicyGroupIcons } from './groupIcons'
+import { portHoppingEntries } from '../parser/util'
+import { exportableTransportHost } from '../models/types'
 
 function wireGuardSectionName(node: ProxyNode): string {
   const id = node.id.toLowerCase().replace(/[^a-z0-9-]/g, '')
@@ -28,11 +30,10 @@ function wireGuardEndpoint(node: ProxyNode): string {
   return `${host}:${node.port}`
 }
 
-/** Surge 用分号分隔端口段；URI / Clash 里常见逗号写法。 */
+/** Surge 用分号分隔端口段；先过滤越界 / 残缺条目，避免整份配置被拒。 */
 function surgePortHopping(value: string | undefined): string | undefined {
-  if (!value) return undefined
-  const ports = value.split(/[\s,，;]+/).filter(Boolean).join(';')
-  return ports || undefined
+  const entries = portHoppingEntries(value)
+  return entries.length ? entries.join(';') : undefined
 }
 
 function wireGuardReserved(node: ProxyNode): number[] | undefined {
@@ -164,7 +165,8 @@ function surgeNodeBody(node: ProxyNode, name: string, target?: ClientTarget, sur
         parts.push('ws=true')
         if (transport === 'httpupgrade') parts.push('ws-http-upgrade=true')
         parts.push(`ws-path=${node.path || '/'}`)
-        if (node.hostHeader) parts.push(`ws-headers=Host:${node.hostHeader}`)
+        const host = exportableTransportHost(node)
+        if (host) parts.push(`ws-headers=Host:${host}`)
       }
       if (node.tls) {
         parts.push('tls=true', ...tlsFlags())
@@ -180,7 +182,8 @@ function surgeNodeBody(node: ProxyNode, name: string, target?: ClientTarget, sur
         parts.push('ws=true')
         if (transport === 'httpupgrade') parts.push('ws-http-upgrade=true')
         parts.push(`ws-path=${node.path || '/'}`)
-        if (node.hostHeader) parts.push(`ws-headers=Host:${node.hostHeader}`)
+        const host = exportableTransportHost(node)
+        if (host) parts.push(`ws-headers=Host:${host}`)
       }
       return parts.join(', ')
     }
@@ -204,7 +207,8 @@ function surgeNodeBody(node: ProxyNode, name: string, target?: ClientTarget, sur
         parts.push('ws=true')
         if (transport === 'httpupgrade') parts.push('ws-http-upgrade=true')
         parts.push(`ws-path=${node.path || '/'}`)
-        if (node.hostHeader) parts.push(`ws-headers=Host:${node.hostHeader}`)
+        const host = exportableTransportHost(node)
+        if (host) parts.push(`ws-headers=Host:${host}`)
       } else if (transport === 'grpc') {
         parts.push('grpc=true')
         if (node.path) parts.push(`grpc-service-name=${node.path}`)

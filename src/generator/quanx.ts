@@ -18,6 +18,8 @@ import { effectiveGroupType, filterRulesForTarget } from '../rules/capabilities'
 import { supportsRuleSetReference } from '../rules/remoteFormats'
 import { latencyTestURL } from '../models/networkSettings'
 import { withPolicyGroupIcons } from './groupIcons'
+import { portHoppingEntries } from '../parser/util'
+import { exportableTransportHost } from '../models/types'
 
 /** QuanX 里 DIRECT / REJECT 要写成小写 direct / reject。 */
 function qxPolicy(name: string): string {
@@ -70,7 +72,8 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
       const parts = [`shadowsocks=${addr}`, `method=${node.cipher ?? 'aes-256-gcm'}`, `password=${node.password ?? ''}`]
       if (node.plugin === 'v2ray-plugin') {
         parts.push(`obfs=${node.tls ? 'wss' : 'ws'}`)
-        if (node.hostHeader) parts.push(`obfs-host=${node.hostHeader}`)
+        const host = exportableTransportHost(node)
+        if (host) parts.push(`obfs-host=${host}`)
         if (node.path) parts.push(`obfs-uri=${node.path}`)
         if (node.tls) parts.push(...qxTlsExtras(node))
       } else if (node.tls) {
@@ -105,7 +108,8 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
       const parts = [`vmess=${addr}`, `method=${method}`, `password=${node.uuid ?? ''}`]
       if (node.transport === 'ws') {
         parts.push('obfs=ws', `obfs-uri=${node.path || '/'}`)
-        if (node.hostHeader) parts.push(`obfs-host=${node.hostHeader}`)
+        const host = exportableTransportHost(node)
+        if (host) parts.push(`obfs-host=${host}`)
       }
       if (node.tls) {
         parts.push('over-tls=true')
@@ -121,7 +125,8 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
       const parts = [`vless=${addr}`, 'method=none', `password=${node.uuid ?? ''}`]
       if (node.transport === 'ws') {
         parts.push('obfs=ws', `obfs-uri=${node.path || '/'}`)
-        if (node.hostHeader) parts.push(`obfs-host=${node.hostHeader}`)
+        const host = exportableTransportHost(node)
+        if (host) parts.push(`obfs-host=${host}`)
       }
       if (node.tls || node.realityPublicKey) {
         parts.push('over-tls=true')
@@ -135,7 +140,8 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
       const parts = [`trojan=${addr}`, `password=${node.password ?? ''}`, 'over-tls=true']
       if (node.transport === 'ws') {
         parts.push('obfs=ws', `obfs-uri=${node.path || '/'}`)
-        if (node.hostHeader) parts.push(`obfs-host=${node.hostHeader}`)
+        const host = exportableTransportHost(node)
+        if (host) parts.push(`obfs-host=${host}`)
       }
       parts.push(...tls(), 'udp-relay=false', `tag=${tag}`)
       return parts.join(', ')
@@ -147,10 +153,7 @@ function qxNode(node: ProxyNode, tag: string): string | undefined {
         parts.push(`${node.obfs.toLowerCase()}-password=${node.obfsParam ?? ''}`)
       }
       // 一行只能写一个 low-high 范围；列表省略，节点仍走基础端口。
-      const hopping = (node.portHopping ?? '')
-        .split(/[\s,]+/)
-        .map((item) => item.trim())
-        .filter(Boolean)
+      const hopping = portHoppingEntries(node.portHopping)
       if (hopping.length === 1 && /^\d+-\d+$/.test(hopping[0])) {
         parts.push(`port-hopping=${hopping[0]}`)
       }

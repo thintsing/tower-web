@@ -84,6 +84,31 @@ export function normalizeMieruOptions(input: {
   }
 }
 
+const PORT_HOPPING_BOUND_RE = /^\d+$/
+
+/**
+ * Hysteria 2 / TUIC 的端口跳跃条目，只保留合法端口或范围（0–65535）。
+ * 一个 `20000-70000` 会让 mihomo 1.19.36 和 sing-box 拒绝整份配置。
+ */
+export function portHoppingEntries(value: string | undefined | null): string[] {
+  if (!value) return []
+  const entries: string[] = []
+  for (const raw of value.split(/[,，;]+/)) {
+    const bounds = raw.replace(/:/g, '-').split('-').map((item) => item.trim())
+    if (bounds.length < 1 || bounds.length > 2) continue
+    if (bounds.some((bound) => !PORT_HOPPING_BOUND_RE.test(bound) || Number(bound) > 65535)) continue
+    if (bounds.length === 2 && Number(bounds[0]) > Number(bounds[1])) continue
+    entries.push(bounds.join('-'))
+  }
+  return entries
+}
+
+/** 校验并归一化成逗号分隔的 `a-b` 列表；没有合法条目时返回 undefined。 */
+export function normalizedPortHopping(value: string | undefined | null): string | undefined {
+  const entries = portHoppingEntries(value)
+  return entries.length ? entries.join(',') : undefined
+}
+
 export function boolString(value: string | undefined | null): boolean {
   if (!value) return false
   return ['true', '1', 'yes', 'tls'].includes(value.toLowerCase())

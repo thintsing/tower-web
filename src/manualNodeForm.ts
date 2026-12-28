@@ -587,7 +587,10 @@ export function buildManualNode(draft: ManualNodeDraft, existing?: ProxyNode): P
     mieru: kind === 'mieru'
       ? { transport: draft.mieruTransport === 'UDP' ? 'UDP' : 'TCP' }
       : undefined,
-    rawURI: '',
+    // 从 Clash 导入的节点编辑后仍保持 Clash 语义（缺 Host 时不按分享链接补 SNI）。
+    rawURI: existing?.kind === kind && existing.rawURI?.toLowerCase().startsWith('clash://local/')
+      ? existing.rawURI
+      : '',
     isManual: true,
     isEnabled: existing?.isEnabled !== false,
     countryOverride: existing?.countryOverride,

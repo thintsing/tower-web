@@ -151,7 +151,8 @@ export function vlessEncryptionSupported(
     return !!surgeTier && surgeTier >= 2 && surgeAcceptsVLESSEncryption(node.vlessEncryption)
   }
   if (target === 'loon') return !!splitVLESSEncryption(node.vlessEncryption)
-  if (target === 'egern') return surgeAcceptsVLESSEncryption(node.vlessEncryption)
+  // Egern 2.22 与 Shadowrocket 2.2.81+ 读取同一份 Xray client 字符串。
+  if (target === 'egern' || target === 'shadowrocket') return surgeAcceptsVLESSEncryption(node.vlessEncryption)
   return !target || MIHOMO_TARGETS.has(target)
 }
 
@@ -386,6 +387,10 @@ export function nodeSupportedForTarget(
     // Loon 只有 VMess / VLESS / Trojan / AnyTLS 接受 Reality 字段；
     // SOCKS5 / HTTP 带上 public-key 导出后连不上，宁可跳过并计数。
     && !(target === 'loon' && !!node.realityPublicKey && (node.kind === 'socks5' || node.kind === 'http'))
+    // Surge 只在 VLESS 上表达 REALITY；其他类型带上公钥会退化成普通 TLS。
+    && !((target === 'surge' || target === 'surge-mac') && !!node.realityPublicKey && node.kind !== 'vless')
+    // V2Box 的 VMess JSON 链接没有 REALITY 公钥字段。
+    && !(target === 'v2box' && node.kind === 'vmess' && !!node.realityPublicKey)
     && trustTunnelAuthKeySupported(node, target)
     && (node.kind !== 'ssr' || target !== 'egern' || egernAcceptsShadowsocksR(node))
 }

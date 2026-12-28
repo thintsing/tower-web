@@ -18,6 +18,8 @@ import {
 } from '../rules/capabilities'
 import { supportsRuleSetReference } from '../rules/remoteFormats'
 import { latencyTestURL } from '../models/networkSettings'
+import { normalizedPortHopping } from '../parser/util'
+import { exportableTransportHost } from '../models/types'
 import { withPolicyGroupIcons } from './groupIcons'
 
 function csv(value: string | undefined): string[] {
@@ -93,9 +95,10 @@ function egernTransportSupported(node: ProxyNode): boolean {
 /** Egern nests V2Ray-style transports under `transport`. */
 function transport(node: ProxyNode): string[] | undefined {
   const method = (node.transport ?? 'tcp').toLowerCase()
+  const host = exportableTransportHost(node)
   if (node.kind === 'trojan' && method === 'ws') {
     const lines = ['      websocket:', `        path: ${yaml(node.path || '/')}`]
-    if (node.hostHeader) lines.push(`        host: ${yaml(node.hostHeader)}`)
+    if (host) lines.push(`        host: ${yaml(host)}`)
     return lines
   }
   // Egern 2.22 HTTPUpgrade：Trojan 写根级 http_upgrade，VMess / VLESS 嵌在
@@ -103,16 +106,16 @@ function transport(node: ProxyNode): string[] | undefined {
   if (method === 'httpupgrade') {
     if (node.kind === 'trojan') {
       const lines = ['      http_upgrade:', `        path: ${yaml(node.path || '/')}`]
-      if (node.hostHeader) {
-        lines.push('        headers:', `          Host: ${yaml(node.hostHeader)}`)
+      if (host) {
+        lines.push('        headers:', `          Host: ${yaml(host)}`)
       }
       return lines
     }
     if (node.kind !== 'vmess' && node.kind !== 'vless') return undefined
     const key = node.tls ? 'http_upgrade_tls' : 'http_upgrade'
     const lines = ['      transport:', `        ${key}:`, `          path: ${yaml(node.path || '/')}`]
-    if (node.hostHeader) {
-      lines.push('          headers:', `            Host: ${yaml(node.hostHeader)}`)
+    if (host) {
+      lines.push('          headers:', `            Host: ${yaml(host)}`)
     }
     if (node.tls) {
       if (node.sni) lines.push(`          sni: ${yaml(node.sni)}`)
@@ -159,9 +162,9 @@ function transport(node: ProxyNode): string[] | undefined {
     case 'ws':
       lines.push(`        ${node.tls ? 'wss' : 'ws'}:`)
       lines.push(`          path: ${yaml(node.path || '/')}`)
-      if (node.hostHeader) {
+      if (host) {
         lines.push('          headers:')
-        lines.push(`            Host: ${yaml(node.hostHeader)}`)
+        lines.push(`            Host: ${yaml(host)}`)
       }
       if (node.tls && node.sni) lines.push(`          sni: ${yaml(node.sni)}`)
       break
@@ -268,12 +271,13 @@ function egernNode(node: ProxyNode, name: string): string | undefined {
       if (node.sni) body.push(`      sni: ${yaml(node.sni)}`)
       body.push('      udp_relay: true')
       break
-    case 'hysteria2':
+    case 'hysteria2': {
       type = 'hysteria2'
       endpoint()
       body.push(`      auth: ${yaml(node.password ?? '')}`)
       if (node.sni) body.push(`      sni: ${yaml(node.sni)}`)
-      if (node.portHopping) body.push(`      port_hopping: ${yaml(node.portHopping)}`)
+      const portHopping = normalizedPortHopping(node.portHopping)
+      if (portHopping) body.push(`      port_hopping: ${yaml(portHopping)}`)
       if (node.obfs) {
         body.push(`      obfs: ${yaml(node.obfs)}`)
         body.push(`      obfs_password: ${yaml(node.obfsParam ?? '')}`)
@@ -281,6 +285,7 @@ function egernNode(node: ProxyNode, name: string): string | undefined {
       if (node.upMbps !== undefined) body.push(`      bandwidth: ${node.upMbps}`)
       body.push('      udp_relay: true')
       break
+    }
     case 'tuic':
       type = 'tuic'
       endpoint()

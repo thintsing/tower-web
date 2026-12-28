@@ -5,7 +5,9 @@ import { parseDocument } from 'yaml'
 import { CLIENTS, subFormatFor, type ProxyNode, type RuleScheme } from '../src/models/types'
 import { parse } from '../src/parser'
 import { generateConfig } from '../src/generator'
-import { encodeBase64String, decodeBase64String } from '../src/parser/util'
+import { encodeBase64String, decodeBase64String, portHoppingEntries } from '../src/parser/util'
+import { exportableTransportHost } from '../src/models/types'
+import { buildManualNode, manualDraftFromNode } from '../src/manualNodeForm'
 import { clashSkippedCount, generateClashYAML } from '../src/generator/clashYaml'
 import { generateEgern } from '../src/generator/egern'
 import { generateLoon } from '../src/generator/loon'
@@ -13,7 +15,7 @@ import { generateQuanX } from '../src/generator/quanx'
 import { generateSingBox } from '../src/generator/singbox'
 import { generateSurge } from '../src/generator/surge'
 import { surgeBetaNodeCount } from '../src/generator/surgeCapabilities'
-import { generateBase64Subscription } from '../src/generator/base64Sub'
+import { canonicalNodeURI, generateBase64Subscription } from '../src/generator/base64Sub'
 import { nodeShareText } from '../src/generator/shareLink'
 import { surfboardNodeSupported } from '../src/generator/nodeCapabilities'
 import { analyzeRuleCompatibility } from '../src/generator/compatibility'
@@ -1607,6 +1609,215 @@ proxies:
     assert.equal(invalid.rejectedLineCount, 1)
     const badTransport = parse('proxies:\n  - name: BadT\n    type: mieru\n    server: m1.example.com\n    port: 2012\n    transport: SCTP\n    username: mu\n    password: mp\n')
     assert.equal(badTransport.nodes.length, 0)
+  })
+
+  check('Clash 系 TLS 指纹名映射为 mihomo 白名单', () => {
+    const realityUrl = (fp: string) => `vless://11111111-1111-1111-1111-111111111111@edge.example.com:443?security=reality&type=tcp&sni=cover.example.com&pbk=TestPublicKey&sid=0123456789abcdef&fp=${encodeURIComponent(fp)}#R`
+    const tlsUrl = (fp: string) => `vless://11111111-1111-1111-1111-111111111111@edge.example.com:443?security=tls&type=tcp&sni=a.example.com&fp=${encodeURIComponent(fp)}#T`
+    const cases: Array<[string, string, string | undefined]> = [
+      ['Chrome', 'chrome', 'chrome'],
+      ['HelloChrome_133', 'chrome', 'chrome'],
+      ['hellosafari_26_3', 'safari', 'safari'],
+      ['Hello360_Auto', '360', '360'],
+      ['randomizednoalpn', 'randomized', 'randomized'],
+      ['chrome120', 'chrome120', 'chrome120'],
+      ['firefox', 'firefox', 'firefox'],
+      ['hellogolang', 'chrome', undefined],
+      ['unsafe', 'chrome', undefined],
+      ['none', 'chrome', undefined],
+      ['', 'chrome', undefined],
+    ]
+    for (const [fp, expectedReality, expectedTLS] of cases) {
+      const reality = parse(realityUrl(fp)).nodes[0]
+      const tls = parse(tlsUrl(fp)).nodes[0]
+      for (const target of ['clash-verge', 'shadowrocket'] as const) {
+        const realityText = generateClashYAML([reality], scheme, { target })
+        assert.ok(realityText.includes(`    client-fingerprint: "${expectedReality}"\n`), `${target} ${fp} reality`)
+        assert.equal(parseDocument(realityText).errors.length, 0)
+        const tlsText = generateClashYAML([tls], scheme, { target })
+        if (expectedTLS) {
+          assert.ok(tlsText.includes(`    client-fingerprint: "${expectedTLS}"\n`), `${target} ${fp} tls`)
+        } else {
+          assert.ok(!tlsText.includes('client-fingerprint'), `${target} ${fp} tls 不应写指纹`)
+        }
+      }
+    }
+    // sing-box 同样只接受自己的 uTLS 白名单：REALITY 回落 chrome，普通 TLS 未知名字省略。
+    const realityMapped = parse(realityUrl('HelloChrome_133')).nodes[0]
+    const tlsUnknown = parse(tlsUrl('unsafe')).nodes[0]
+    const singReality = JSON.parse(generateSingBox([realityMapped], scheme, { target: 'sing-box' }).text)
+    const singTLS = JSON.parse(generateSingBox([tlsUnknown], scheme, { target: 'sing-box' }).text)
+    const singRealityNode = singReality.outbounds.find((item: { type?: string }) => item.type === 'vless')
+    const singTLSNode = singTLS.outbounds.find((item: { type?: string }) => item.type === 'vless')
+    assert.equal(singRealityNode.tls.utls.fingerprint, 'chrome')
+    assert.equal(singTLSNode.tls.utls, undefined)
+  })
+
+  check('端口跳跃越界条目导出时丢弃', () => {
+    assert.deepEqual(portHoppingEntries('443, 20000 - 20100;30000:30100'), ['443', '20000-20100', '30000-30100'])
+    for (const bad of ['20000-70000', '70000', '20000-', '-20000', '1-2-3', 'abc', '99999999999999999999']) {
+      assert.deepEqual(portHoppingEntries(bad), [], bad)
+      assert.deepEqual(portHoppingEntries(`443,${bad}`), ['443'], bad)
+    }
+    const hy2: ProxyNode = {
+      id: 'hy2-hop', kind: 'hysteria2', name: 'HY2 Hop', server: 'hy.example.com', port: 443,
+      password: 'pw', tls: true, sni: 'hy.example.com', portHopping: '20000-70000',
+      skipCertificateVerification: false, rawURI: '',
+    }
+    const tuic: ProxyNode = {
+      id: 'tuic-hop', kind: 'tuic', name: 'TUIC Hop', server: 'tu.example.com', port: 443,
+      uuid: '11111111-1111-4111-8111-111111111111', password: 'pw', tls: true, portHopping: '20000-70000',
+      skipCertificateVerification: false, rawURI: '',
+    }
+    for (const target of ['clash-verge', 'clash'] as const) {
+      const out = generateClashYAML([hy2, tuic], scheme, { target })
+      assert.ok(!out.includes('70000'))
+      assert.ok(out.includes('hy.example.com'))
+      assert.ok(out.includes('tu.example.com'))
+    }
+    assert.ok(!generateSingBox([hy2], scheme, { target: 'sing-box' }).text.includes('70000'))
+    assert.ok(generateSingBox([hy2], scheme, { target: 'sing-box' }).text.includes('hy.example.com'))
+    assert.ok(!generateSurge([hy2], scheme, { target: 'surge' }).text.includes('70000'))
+    assert.ok(generateSurge([hy2], scheme, { target: 'surge' }).text.includes('hy.example.com'))
+    assert.ok(!generateEgern([hy2], scheme, { target: 'egern' }).text.includes('70000'))
+    assert.ok(!generateQuanX([hy2], scheme, { target: 'quanx' }).text.includes('70000'))
+    // 合法条目保留，非法条目被剔除。
+    const good: ProxyNode = { ...hy2, portHopping: '443, 20000 - 20100;30000:30100' }
+    const clashGood = generateClashYAML([good], scheme, { target: 'clash-verge' })
+    assert.ok(clashGood.includes('ports: "443,20000-20100,30000-30100"'))
+    assert.ok(generateSingBox([good], scheme, { target: 'sing-box' }).text.includes('"20000:20100"'))
+    assert.ok(generateSurge([good], scheme, { target: 'surge' }).text.includes('port-hopping=443;20000-20100;30000-30100'))
+    assert.ok(generateEgern([good], scheme, { target: 'egern' }).text.includes('port_hopping: "443,20000-20100,30000-30100"'))
+    const goodSingle: ProxyNode = { ...hy2, portHopping: '30000:30100' }
+    assert.ok(generateQuanX([goodSingle], scheme, { target: 'quanx' }).text.includes('port-hopping=30000-30100'))
+  })
+
+  check('Shadowrocket VLESS Encryption 与缺 Host 补全', () => {
+    const key = 'mlkem768x25519plus.native.0rtt.fixture-key'
+    const encNode = parse(`vless://11111111-1111-1111-1111-111111111111@v.example.com:443?encryption=${key}&security=none&type=tcp#Enc`).nodes[0]
+    const realityNode = parse(`vless://11111111-1111-1111-1111-111111111111@r.example.com:443?encryption=${key}&security=reality&pbk=fixture-pbk&sid=01&sni=www.example.com&fp=chrome&flow=xtls-rprx-vision&type=tcp#EncReality`).nodes[0]
+    const profile = generateClashYAML([encNode, realityNode], scheme, { target: 'shadowrocket' })
+    assert.equal((profile.match(/encryption: "mlkem768x25519plus/g) ?? []).length, 2)
+    assert.ok(profile.includes('flow: "xtls-rprx-vision"'))
+    const list = generateBase64Subscription([encNode, realityNode], { target: 'shadowrocket' })
+    assert.equal(list.skipped, 0)
+    const decoded = decodeBase64String(list.text) ?? ''
+    const parsedNodes = decoded.split('\n').filter(Boolean).map((line) => parse(line).nodes[0])
+    assert.deepEqual(parsedNodes.map((node) => node.vlessEncryption), [key, key])
+    assert.equal(parsedNodes[1].realityPublicKey, 'fixture-pbk')
+    const unknown = parse('vless://11111111-1111-1111-1111-111111111111@u.example.com:443?encryption=futurekem.native.0rtt.key&security=none&type=tcp#Unknown').nodes[0]
+    assert.equal(generateBase64Subscription([unknown], { target: 'shadowrocket' }).skipped, 1)
+    assert.equal(clashSkippedCount([unknown], 'shadowrocket'), 1)
+    assert.ok(!generateClashYAML([unknown], scheme, { target: 'shadowrocket' }).includes('u.example.com'))
+
+    const missing: ProxyNode = {
+      id: 'no-host', kind: 'vmess', name: 'Missing Host', server: '203.0.113.10', port: 443,
+      uuid: '11111111-1111-1111-1111-111111111111', transport: 'ws', tls: true, sni: 'cdn.example.com',
+      path: '/ws', skipCertificateVerification: false, rawURI: '',
+    }
+    assert.equal(exportableTransportHost(missing), 'cdn.example.com')
+    const domainEndpoint: ProxyNode = { ...missing, server: 'edge.example.com' }
+    assert.equal(exportableTransportHost(domainEndpoint), undefined)
+    const shareLinkNode: ProxyNode = {
+      ...domainEndpoint,
+      rawURI: 'vmess://11111111-1111-1111-1111-111111111111@edge.example.com:443?security=tls&type=ws&sni=cdn.example.com#X',
+    }
+    assert.equal(exportableTransportHost(shareLinkNode), 'cdn.example.com')
+    const clashPlaceholder: ProxyNode = { ...domainEndpoint, rawURI: 'clash://local/abc' }
+    assert.equal(exportableTransportHost(clashPlaceholder), undefined)
+    assert.equal(exportableTransportHost({ ...missing, realityPublicKey: 'pub' }), undefined)
+    assert.equal(exportableTransportHost({ ...missing, tls: false }), undefined)
+    assert.equal(exportableTransportHost({ ...missing, sni: '203.0.113.10' }), undefined)
+    assert.equal(exportableTransportHost({ ...missing, sni: '123.45.67.89' }), undefined)
+    assert.equal(exportableTransportHost({ ...missing, hostHeader: 'origin.example.com' }), 'origin.example.com')
+    const clashOut = generateClashYAML([missing], scheme, { target: 'clash-verge' })
+    assert.ok(clashOut.includes('Host: "cdn.example.com"'))
+    assert.ok(generateSurge([missing], scheme, { target: 'surge' }).text.includes('ws-headers=Host:cdn.example.com'))
+    assert.ok(generateLoon([missing], scheme, { target: 'loon' }).text.includes('host=cdn.example.com'))
+    assert.ok(generateQuanX([missing], scheme, { target: 'quanx' }).text.includes('obfs-host=cdn.example.com'))
+    assert.ok(generateEgern([missing], scheme, { target: 'egern' }).text.includes('Host: "cdn.example.com"'))
+    assert.ok(generateSingBox([missing], scheme, { target: 'sing-box' }).text.includes('"Host": "cdn.example.com"'))
+    assert.equal(parse(canonicalNodeURI(missing) ?? '').nodes[0].hostHeader, 'cdn.example.com')
+    const vlessUpgrade: ProxyNode = { ...missing, kind: 'vless', transport: 'httpupgrade', name: 'VLESS Upgrade' }
+    assert.equal(exportableTransportHost(vlessUpgrade), 'cdn.example.com')
+    assert.ok(generateClashYAML([vlessUpgrade], scheme, { target: 'clash-verge' }).includes('Host: "cdn.example.com"'))
+    const trojanWs: ProxyNode = { ...missing, kind: 'trojan', name: 'Trojan WS', password: 'pw' }
+    assert.equal(exportableTransportHost(trojanWs), 'cdn.example.com')
+    const draft = manualDraftFromNode(clashPlaceholder)
+    draft.name = 'Renamed'
+    const edited = buildManualNode(draft, clashPlaceholder)
+    assert.ok((edited.rawURI ?? '').startsWith('clash://local/'))
+    assert.equal(exportableTransportHost(edited), undefined)
+  })
+
+  check('REALITY 缺公钥拒绝、VMess 标准链接与导出', () => {
+    const uuid = '11111111-2222-4333-8444-555555555555'
+    const key = 'TestPublicKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    const vmessJSON = (extra: Record<string, string>) => 'vmess://' + encodeBase64String(JSON.stringify({
+      v: '2', ps: 'Reality', add: 'edge.example.com', port: '443', id: uuid,
+      aid: '0', scy: 'auto', net: 'tcp', type: 'none', host: '', path: '',
+      sni: 'www.example.com', fp: 'chrome', ...extra,
+    }))
+    const legacy = encodeBase64String(`auto:${uuid}@edge.example.com:443`)
+    const rejected = [
+      vmessJSON({ tls: 'reality' }),
+      vmessJSON({ tls: 'reality', pbk: '' }),
+      `vmess://${legacy}?remarks=Reality&tls=reality`,
+      `vmess://${uuid}@edge.example.com:443?security=reality&type=tcp#Reality`,
+      `vless://${uuid}@edge.example.com:443?security=reality&type=tcp#Reality`,
+      `vless://${legacy}?remarks=Reality&tls=reality`,
+      'trojan://fixture@edge.example.com:443?security=reality&type=tcp#Reality',
+    ]
+    for (const link of rejected) {
+      assert.equal(parse(link).nodes.length, 0, link)
+    }
+
+    const links = [
+      vmessJSON({ tls: 'reality', pbk: key, sid: '0123' }),
+      `vmess://${legacy}?remarks=Reality&tls=reality&pbk=${key}&sid=0123&peer=www.example.com&fp=chrome`,
+      `vmess://${uuid}@edge.example.com:443?encryption=auto&security=reality&pbk=${key}&sid=0123&sni=www.example.com&fp=chrome&type=tcp#Reality`,
+    ]
+    for (const link of links) {
+      const parsed = parse(link)
+      assert.equal(parsed.nodes.length, 1, link)
+      const node = parsed.nodes[0]
+      assert.equal(node.kind, 'vmess')
+      assert.equal(node.name, 'Reality')
+      assert.equal(node.server, 'edge.example.com')
+      assert.equal(node.uuid, uuid)
+      assert.equal(node.cipher, 'auto')
+      assert.equal(node.tls, true)
+      assert.equal(node.realityPublicKey, key)
+      assert.equal(node.realityShortID, '0123')
+      assert.equal(node.sni, 'www.example.com')
+      assert.equal(node.fingerprint, 'chrome')
+      const shared = nodeShareText(node)
+      assert.ok(shared?.startsWith('vmess://'))
+      const reparsed = parse(shared!).nodes[0]
+      assert.equal(reparsed.realityPublicKey, key)
+      assert.equal(reparsed.realityShortID, '0123')
+      assert.equal(reparsed.uuid, uuid)
+      const clash = generateClashYAML([node], scheme, { target: 'clash-verge' })
+      assert.ok(clash.includes(`public-key: "${key}"`))
+      for (const client of CLIENTS) {
+        const result = generateConfig(client, [node], scheme, {})
+        if (result.text.includes(key)) continue
+        assert.ok(result.skipped >= 1, `${client.name} 应写出公钥或跳过`)
+      }
+      assert.equal(generateBase64Subscription([node], { target: 'v2box' }).skipped, 1)
+      assert.ok(generateClashYAML([node], scheme, { target: 'shadowrocket', contentMode: 'nodes' }).includes('reality-opts:'))
+    }
+
+    const ws = parse(`vmess://${uuid}@edge.example.com:443?encryption=aes-128-gcm&security=tls&type=ws&host=cdn.example.com&path=%2Fws&sni=cdn.example.com#WS%20%40%20Node`)
+    assert.equal(ws.nodes.length, 1)
+    const wsNode = ws.nodes[0]
+    assert.equal(wsNode.name, 'WS @ Node')
+    assert.equal(wsNode.cipher, 'aes-128-gcm')
+    assert.equal(wsNode.transport, 'ws')
+    assert.equal(wsNode.hostHeader, 'cdn.example.com')
+    assert.equal(wsNode.tls, true)
+    assert.equal(wsNode.realityPublicKey, undefined)
+    assert.equal(parse(`vmess://ws+tls:${uuid}-0@edge.example.com:443/?path=/ws#Old`).nodes.length, 0)
   })
 
   if (failures) {

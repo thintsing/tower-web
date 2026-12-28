@@ -9,6 +9,8 @@ import type {
 import { resolveGroups, uniqueDisplayNames, type OutputOptions } from './groups'
 import { effectiveGroupType, filterRulesForTarget, parseRuleCondition, type RuleCondition } from '../rules/capabilities'
 import { nodeSupportedForTarget, v2rayPluginSupported } from './nodeCapabilities'
+import { portHoppingEntries } from '../parser/util'
+import { exportableTransportHost } from '../models/types'
 import { hostedASNRuleSetURL, hostedGeoIPRuleSetURL, normalizedASN, ruleSetFormatOfRule, supportsRuleSetReference } from '../rules/remoteFormats'
 import {
   CHINA_CLIENT_SUBNET,
@@ -521,6 +523,16 @@ function singboxShadowTLSOutbounds(
   ]
 }
 
+/** sing-box 的 uTLS 指纹名（configuration/shared/tls，utls.fingerprint）；未知名字会让整份配置加载失败。 */
+const SING_BOX_UTLS_FINGERPRINTS = new Set([
+  'chrome', 'firefox', 'edge', 'safari', '360', 'qq', 'ios', 'android', 'random', 'randomized',
+])
+
+function singBoxUTLSFingerprint(raw: string | undefined): string | undefined {
+  const name = (raw ?? '').trim().toLowerCase()
+  return SING_BOX_UTLS_FINGERPRINTS.has(name) ? name : undefined
+}
+
 function singboxOutbound(node: ProxyNode, name: string, target?: ClientTarget): Outbound | undefined {
   const tls = (enabled: boolean) => {
     if (!enabled) return undefined
@@ -531,30 +543,32 @@ function singboxOutbound(node: ProxyNode, name: string, target?: ClientTarget): 
     if (alpn.length) t.alpn = alpn
     if (node.realityPublicKey) {
       t.reality = { enabled: true, public_key: node.realityPublicKey, short_id: node.realityShortID ?? '' }
-      t.utls = { enabled: true, fingerprint: node.fingerprint ?? 'chrome' }
-    } else if (node.fingerprint) {
-      t.utls = { enabled: true, fingerprint: node.fingerprint }
+      t.utls = { enabled: true, fingerprint: singBoxUTLSFingerprint(node.fingerprint) ?? 'chrome' }
+    } else {
+      const fingerprint = singBoxUTLSFingerprint(node.fingerprint)
+      if (fingerprint) t.utls = { enabled: true, fingerprint }
     }
     return t
   }
   const transport = () => {
+    const host = exportableTransportHost(node)
     switch (node.transport) {
       case 'ws':
         return {
           type: 'ws',
           path: node.path || '/',
-          ...(node.hostHeader ? { headers: { Host: node.hostHeader } } : {}),
+          ...(host ? { headers: { Host: host } } : {}),
         }
       case 'grpc':
         return { type: 'grpc', service_name: node.path?.replace(/^\//, '') ?? '' }
       case 'http':
       case 'h2':
-        return { type: 'http', path: node.path || '/', host: node.hostHeader ? [node.hostHeader] : [] }
+        return { type: 'http', path: node.path || '/', host: host ? [host] : [] }
       case 'httpupgrade':
         return {
           type: 'httpupgrade',
           path: node.path || '/',
-          ...(node.hostHeader ? { headers: { Host: node.hostHeader } } : {}),
+          ...(host ? { headers: { Host: host } } : {}),
         }
       case 'quic':
         return { type: 'quic' }
@@ -613,19 +627,19 @@ function singboxOutbound(node: ProxyNode, name: string, target?: ClientTarget): 
       }
     case 'trojan':
       return { ...base, type: 'trojan', password: node.password ?? '', tls: tls(true), transport: transport() }
-    case 'hysteria2':
+    case 'hysteria2': {
+      const serverPorts = portHoppingEntries(node.portHopping).map((item) => item.replace(/-/g, ':'))
       return {
         ...base,
         type: 'hysteria2',
         password: node.password ?? '',
         ...(node.upMbps !== undefined ? { up_mbps: node.upMbps } : {}),
         ...(node.downMbps !== undefined ? { down_mbps: node.downMbps } : {}),
-        ...(node.portHopping
-          ? { server_ports: node.portHopping.split(',').map((item) => item.trim().replace(/-/g, ':')).filter(Boolean) }
-          : {}),
+        ...(serverPorts.length ? { server_ports: serverPorts } : {}),
         tls: tls(true),
         ...(node.obfs ? { obfs: { type: node.obfs, password: node.obfsParam ?? '' } } : {}),
       }
+    }
     case 'hysteria':
       return {
         ...base,

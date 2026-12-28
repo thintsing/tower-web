@@ -5,6 +5,7 @@ import type { ProxyNode, RuleScheme } from '../models/types'
 import { confName } from './naming'
 import { nodeSupportedForTarget } from './nodeCapabilities'
 import { splitVLESSEncryption } from './surgeCapabilities'
+import { exportableTransportHost } from '../models/types'
 import {
   compileRuleLine,
   remoteGroupSelection,
@@ -79,27 +80,28 @@ function loonTransportAllowed(node: ProxyNode, transport: string): boolean {
 
 function loonTransportParts(node: ProxyNode): string[] {
   const transport = (node.transport ?? 'tcp').toLowerCase()
+  const host = exportableTransportHost(node)
   if (transport === 'grpc') {
     const parts = ['transport=grpc']
     if (node.path) parts.push(`grpc-service-name=${loonQuoted(node.path)}`)
-    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    if (host) parts.push(`host=${host}`)
     return parts
   }
   if (transport === 'xhttp') {
     const parts = ['transport=xhttp', `path=${node.path || '/'}`]
-    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    if (host) parts.push(`host=${host}`)
     const mode = (node.transportMode ?? '').trim().toLowerCase()
     if (mode && mode !== 'auto') parts.push(`xhttp-mode=${mode}`)
     return parts
   }
   if (transport === 'ws') {
     const parts = ['transport=ws', `path=${node.path || '/'}`]
-    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    if (host) parts.push(`host=${host}`)
     return parts
   }
   if (transport === 'http') {
     const parts = ['transport=http', `path=${node.path || '/'}`]
-    if (node.hostHeader) parts.push(`host=${node.hostHeader}`)
+    if (host) parts.push(`host=${host}`)
     return parts
   }
   return ['transport=tcp']

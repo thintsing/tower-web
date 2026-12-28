@@ -15,6 +15,8 @@ import {
   supportsClientSubnet,
 } from '../models/networkSettings'
 import { withPolicyGroupIcons } from './groupIcons'
+import { normalizedPortHopping } from '../parser/util'
+import { exportableTransportHost } from '../models/types'
 
 function dnsList(key: string, values: string[]): string[] {
   return [`  ${key}:`, ...values.map((value) => `    - ${value}`)]
@@ -142,6 +144,30 @@ function csv(value: string | undefined): string[] {
   return (value ?? '').split(',').map((v) => v.trim()).filter(Boolean)
 }
 
+/** mihomo 的 client-fingerprint 名称（component/tls/utls.go）；区分大小写且只认这些。 */
+const CLASH_CLIENT_FINGERPRINTS = new Set([
+  'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized',
+  'chrome120', 'firefox120', 'safari16',
+  'chrome_psk', 'chrome_psk_shuffle', 'chrome_padding_psk_shuffle', 'chrome_pq', 'chrome_pq_psk',
+])
+
+/**
+ * 把节点的 uTLS 指纹映射成 mihomo 认识的名称。
+ * Xray 会转小写并接受 `HelloChrome_133` 这类带版本名字；mihomo 按原文查表，
+ * 查不到时 REALITY 连接每次都会报错，普通 TLS 节点则静默丢失指纹。
+ */
+export function clashClientFingerprint(raw: string | undefined): string | undefined {
+  const name = (raw ?? '').trim().toLowerCase()
+  if (!name) return undefined
+  if (CLASH_CLIENT_FINGERPRINTS.has(name)) return name
+  if (name === 'randomizednoalpn' || name.startsWith('hellorandomized')) return 'randomized'
+  if (!name.startsWith('hello')) return undefined
+  const family = name.slice('hello'.length).split('_')[0] ?? ''
+  return ['chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq'].includes(family)
+    ? family
+    : undefined
+}
+
 function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string {
   const lines: string[] = [
     `  - name: ${yaml(name)}`,
@@ -161,7 +187,10 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
     lines.push(`    ${key}: ${yaml(node.certificateFingerprint)}`)
   }
   const clientFP = () => {
-    if (node.fingerprint) lines.push(`    client-fingerprint: ${yaml(node.fingerprint)}`)
+    // REALITY 由 reality() 统一写 client-fingerprint，这里跳过避免重复键。
+    if (node.realityPublicKey) return
+    const fingerprint = clashClientFingerprint(node.fingerprint)
+    if (fingerprint) lines.push(`    client-fingerprint: ${yaml(fingerprint)}`)
   }
   const reality = () => {
     if (!node.realityPublicKey) return
@@ -176,9 +205,8 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
     if (mlkem && (mihomoTarget(target) || target === 'pharos')) {
       lines.push('      support-x25519mlkem768: true')
     }
-    // 有指纹时由 clientFP() 统一写一次；这里只补缺省值，避免出现重复的
-    // client-fingerprint 键（严格 YAML 解析器会判定整份配置非法）。
-    if (!node.fingerprint) lines.push('    client-fingerprint: "chrome"')
+    // mihomo 没有认识的真实指纹时会拒绝所有 REALITY 连接，回落 chrome。
+    lines.push(`    client-fingerprint: ${yaml(clashClientFingerprint(node.fingerprint) ?? 'chrome')}`)
   }
   const transport = () => {
     lines.push(`    tls: ${node.tls}`)
@@ -202,9 +230,10 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
         case 'httpupgrade': {
           lines.push('    ws-opts:')
           lines.push(`      path: ${yaml(node.path || '/')}`)
-          if (node.hostHeader) {
+          const host = exportableTransportHost(node)
+          if (host) {
             lines.push('      headers:')
-            lines.push(`        Host: ${yaml(node.hostHeader)}`)
+            lines.push(`        Host: ${yaml(host)}`)
           }
           if (t === 'httpupgrade') lines.push('      v2ray-http-upgrade: true')
           break
@@ -249,7 +278,8 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
       lines.push(`    udp: ${node.udpRelayEnabled ?? true}`)
       if (node.shadowTLS) {
         lines.push('    plugin: shadow-tls')
-        if (node.fingerprint) lines.push(`    client-fingerprint: ${yaml(node.fingerprint)}`)
+        const shadowTLSFingerprint = clashClientFingerprint(node.fingerprint)
+        if (shadowTLSFingerprint) lines.push(`    client-fingerprint: ${yaml(shadowTLSFingerprint)}`)
         lines.push('    plugin-opts:')
         lines.push(`      host: ${yaml(node.shadowTLS.host)}`)
         lines.push(`      password: ${yaml(node.shadowTLS.password)}`)
@@ -306,12 +336,13 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
       lines.push('    udp: true')
       transport()
       break
-    case 'hysteria2':
+    case 'hysteria2': {
       lines.push(`    password: ${yaml(node.password ?? '')}`)
       lines.push(`    skip-cert-verify: ${node.skipCertificateVerification}`)
       lines.push('    udp: true')
       if (node.sni) lines.push(`    sni: ${yaml(node.sni)}`)
-      if (node.portHopping) lines.push(`    ports: ${yaml(node.portHopping)}`)
+      const ports = normalizedPortHopping(node.portHopping)
+      if (ports) lines.push(`    ports: ${yaml(ports)}`)
       alpn()
       certFP()
       if (node.obfs) {
@@ -319,6 +350,7 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
         lines.push(`    obfs-password: ${yaml(node.obfsParam ?? '')}`)
       }
       break
+    }
     case 'hysteria':
       lines.push(`    auth-str: ${yaml(node.password ?? '')}`)
       lines.push(`    up: ${node.upMbps ?? 50}`)
@@ -330,7 +362,7 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
       if (node.protocolName) lines.push(`    protocol: ${yaml(node.protocolName)}`)
       alpn()
       break
-    case 'tuic':
+    case 'tuic': {
       lines.push(`    uuid: ${yaml(node.uuid ?? '')}`)
       lines.push(`    password: ${yaml(node.password ?? '')}`)
       lines.push(`    skip-cert-verify: ${node.skipCertificateVerification}`)
@@ -338,11 +370,13 @@ function clashNode(node: ProxyNode, name: string, target?: ClientTarget): string
       if (node.sni) lines.push(`    sni: ${yaml(node.sni)}`)
       if (node.congestionControl) lines.push(`    congestion-controller: ${yaml(node.congestionControl)}`)
       if (node.udpRelayMode) lines.push(`    udp-relay-mode: ${yaml(node.udpRelayMode)}`)
-      if (node.portHopping) lines.push(`    ports: ${yaml(node.portHopping)}`)
+      const ports = normalizedPortHopping(node.portHopping)
+      if (ports) lines.push(`    ports: ${yaml(ports)}`)
       alpn()
       certFP()
       clientFP()
       break
+    }
     case 'anytls':
       lines.push(`    password: ${yaml(node.password ?? '')}`)
       lines.push(`    skip-cert-verify: ${node.skipCertificateVerification}`)

@@ -1,6 +1,7 @@
 // Node-only Base64 subscription output (Shadowrocket / V2Box / Anywhere):
 // re-emit each node as a share URI, join with newlines, base64 the whole.
 import type { ClientTarget, ProxyNode } from '../models/types'
+import { exportableTransportHost } from '../models/types'
 import { encodeBase64String } from '../parser/util'
 import type { OutputOptions } from './groups'
 import { nodeSupportedForTarget } from './nodeCapabilities'
@@ -119,6 +120,8 @@ function nodeURI(
   forShare = false,
 ): string | undefined {
   if (target === 'v2box' && !V2BOX_KINDS.has(node.kind)) return undefined
+  // V2Box 的 JSON 链接没有 REALITY 公钥字段，跳过而不是导出成普通 TLS。
+  if (target === 'v2box' && node.kind === 'vmess' && node.realityPublicKey) return undefined
   if (target === 'anywhere' && anywhereUnsupported(node)) return undefined
   // Subscription URI lists cannot carry two ShadowTLS layers, SIP003 plugin TLS
   // or native SS-over-TLS. A one-node share link can still carry SIP003, so the
@@ -156,6 +159,30 @@ function nodeURI(
       return `ssr://${b64urlSafe(`${main}/?${query}`)}`
     }
     case 'vmess': {
+      const host = exportableTransportHost(node)
+      if (node.realityPublicKey) {
+        // v2rayN 的 JSON 没有 REALITY 公钥字段，带公钥时改用标准链接写法。
+        const params = new URLSearchParams()
+        if (node.transport === 'http') {
+          params.set('type', 'tcp')
+          params.set('headerType', 'http')
+        } else if (node.transport && node.transport !== 'tcp') {
+          params.set('type', node.transport)
+        }
+        if (node.transport === 'xhttp' && node.transportMode) params.set('mode', node.transportMode)
+        params.set('encryption', node.cipher ?? 'auto')
+        if (node.alterID) params.set('alterId', String(node.alterID))
+        params.set('security', 'reality')
+        params.set('pbk', node.realityPublicKey)
+        if (node.realityShortID) params.set('sid', node.realityShortID)
+        if (node.fingerprint) params.set('fp', node.fingerprint)
+        if (node.sni) params.set('sni', node.sni)
+        if (host) params.set('host', host)
+        if (node.path) params.set('path', node.path)
+        if (node.alpn) params.set('alpn', node.alpn)
+        if (node.skipCertificateVerification) params.set('allowInsecure', '1')
+        return `vmess://${node.uuid ?? ''}@${server}:${node.port}?${params}#${name}`
+      }
       const json = {
         v: '2',
         ps: displayName,
@@ -166,7 +193,7 @@ function nodeURI(
         scy: node.cipher ?? 'auto',
         net: node.transport ?? 'tcp',
         type: 'none',
-        host: node.hostHeader ?? '',
+        host: host ?? '',
         path: node.path ?? '',
         tls: node.tls ? 'tls' : '',
         sni: node.sni ?? '',
@@ -179,7 +206,8 @@ function nodeURI(
       params.set('type', node.transport ?? 'tcp')
       params.set('security', node.realityPublicKey ? 'reality' : node.tls ? 'tls' : 'none')
       if (node.sni) params.set('sni', node.sni)
-      if (node.hostHeader) params.set('host', node.hostHeader)
+      const host = exportableTransportHost(node)
+      if (host) params.set('host', host)
       if (node.path) params.set('path', node.path)
       if (node.flow) params.set('flow', node.flow)
       if (node.realityPublicKey) params.set('pbk', node.realityPublicKey)
@@ -194,8 +222,15 @@ function nodeURI(
       const params = new URLSearchParams()
       if (node.sni) params.set('sni', node.sni)
       if (node.transport && node.transport !== 'tcp') params.set('type', node.transport)
-      if (node.hostHeader) params.set('host', node.hostHeader)
+      const host = exportableTransportHost(node)
+      if (host) params.set('host', host)
       if (node.path) params.set('path', node.path)
+      if (node.realityPublicKey) {
+        params.set('security', 'reality')
+        params.set('pbk', node.realityPublicKey)
+        if (node.realityShortID) params.set('sid', node.realityShortID)
+        if (node.fingerprint) params.set('fp', node.fingerprint)
+      }
       if (node.skipCertificateVerification) params.set('allowInsecure', '1')
       const query = params.toString()
       return `trojan://${enc(node.password ?? '')}@${server}:${node.port}${query ? `?${query}` : ''}#${name}`

@@ -451,6 +451,10 @@ function parseShadowsocksR(raw: string, sourceID?: string): ProxyNode | undefine
 
 function parseVMess(raw: string, sourceID?: string): ProxyNode | undefined {
   const encoded = raw.slice('vmess://'.length)
+  // Xray 标准写法 `vmess://uuid@host:port?…`，也是唯一能携带 REALITY 公钥的 VMess 链接。
+  if ((encoded.split(/[?#]/)[0] ?? encoded).includes('@')) {
+    return parseStandardURL(raw, 'vmess', sourceID)
+  }
   const decoded = decodeBase64String(encoded.split('?')[0] ?? encoded)
   let json: Record<string, unknown> | undefined
   if (decoded) {
@@ -469,6 +473,10 @@ function parseVMess(raw: string, sourceID?: string): ProxyNode | undefined {
   }
 
   const tlsValue = str(json['tls'])?.toLowerCase()
+  const realityPublicKey = str(json['pbk'])?.trim() || undefined
+  const carriesReality = tlsValue === 'reality' || !!realityPublicKey
+  // v2rayN 的 JSON 没有 REALITY 公钥字段；声明了 REALITY 却缺公钥的节点无法连接。
+  if (carriesReality && !realityPublicKey) return undefined
   const network = str(json['net']) ?? str(json['network'])
   const headerType = str(json['type'])
   let transport: string | undefined
@@ -493,11 +501,16 @@ function parseVMess(raw: string, sourceID?: string): ProxyNode | undefined {
   node.cipher = str(json['scy']) ?? 'auto'
   node.uuid = uuid
   node.transport = transport ?? 'tcp'
-  node.tls = tlsValue === 'tls' || tlsValue === 'true'
+  node.tls = tlsValue === 'tls' || tlsValue === 'true' || carriesReality
   node.sni = str(json['sni'])
   node.hostHeader = str(json['host'])
   node.path = str(json['path'])
   node.alpn = str(json['alpn'])
+  node.fingerprint = str(json['fp'])?.trim() || undefined
+  if (carriesReality) {
+    node.realityPublicKey = realityPublicKey
+    node.realityShortID = str(json['sid'])
+  }
   node.skipCertificateVerification = bool(json['allowInsecure'])
   node.alterID = int(json['aid'])
   return node
@@ -536,6 +549,10 @@ function parseLegacyVMess(raw: string, sourceID?: string): ProxyNode | undefined
   if (!uuid) return undefined
 
   const transport = normalizedVMessTransport(safeDecode(query['obfs']))
+  const realityPublicKey = safeDecode(query['pbk'])?.trim() || undefined
+  const tlsValue = (query['tls'] ?? '').toLowerCase()
+  const carriesReality = tlsValue === 'reality' || !!realityPublicKey
+  if (carriesReality && !realityPublicKey) return undefined
   const nameParam =
     safeDecode(query['remarks']) ??
     (raw.includes('#') ? safeDecode(raw.slice(raw.indexOf('#') + 1)) : undefined)
@@ -547,7 +564,12 @@ function parseLegacyVMess(raw: string, sourceID?: string): ProxyNode | undefined
   node.cipher = cipher === '' ? 'auto' : cipher
   node.uuid = uuid
   node.transport = transport
-  node.tls = ['1', 'true', 'tls'].includes((query['tls'] ?? '').toLowerCase())
+  node.tls = carriesReality || ['1', 'true', 'tls'].includes(tlsValue)
+  if (carriesReality) {
+    node.realityPublicKey = realityPublicKey
+    node.realityShortID = safeDecode(query['sid'])
+    node.fingerprint = safeDecode(query['fp'] ?? query['fingerprint'])
+  }
   node.sni = safeDecode(query['peer']) ?? safeDecode(query['sni'])
   if (transport === 'ws') {
     const obfsParam = safeDecode(query['obfs-param'] ?? query['obfsparam'])
@@ -610,8 +632,8 @@ function parseStandardURL(raw: string, kind: ProxyKind, sourceID?: string): Prox
       query['network'] ??
       (query['obfs']?.includes('ws') ? 'ws' : undefined),
   )
-  // VLESS/Trojan: `type=http` is HTTP/2; bare headerType http is HTTP/1.1.
-  if (kind === 'vless' || kind === 'trojan') {
+  // VLESS / Trojan / VMess: `type=http` is HTTP/2; bare headerType http is HTTP/1.1.
+  if (kind === 'vless' || kind === 'trojan' || kind === 'vmess') {
     if (query['type']?.toLowerCase() === 'http') transport = 'h2'
     else if (!transport && query['headertype']?.toLowerCase() === 'http') transport = 'http'
   }
@@ -620,9 +642,11 @@ function parseStandardURL(raw: string, kind: ProxyKind, sourceID?: string): Prox
   // Trojan 在塔台模型里始终是 TLS；显式的 security=none 是明文服务端（h2c gRPC
   // 或 TLS 终止代理后面），导入成 TLS 节点后看起来正常但永远连不上，直接拒绝。
   if (kind === 'trojan' && query['security']?.toLowerCase() === 'none') return undefined
-  const realityPublicKey = query['pbk']
+  const realityPublicKey = query['pbk']?.trim() || undefined
   const carriesReality =
     security === 'reality' || (kind === 'vless' && !!realityPublicKey)
+  // REALITY 没有服务器公钥时会退化成普通 TLS，看起来正常但永远连不上，直接拒绝。
+  if (carriesReality && !realityPublicKey) return undefined
   const flow =
     query['flow'] ?? (kind === 'vless' && query['xtls'] === '2' ? 'xtls-rprx-vision' : undefined)
 
@@ -631,6 +655,8 @@ function parseStandardURL(raw: string, kind: ProxyKind, sourceID?: string): Prox
   // 字符往返后保持原值。不能直接对 url.username 使用两次 decode。
   const credential = url.username ? safeDecode(url.username) : undefined
   const passwordPart = url.password ? safeDecode(url.password) : undefined
+  // `vmess://ws+tls:uuid-0@host` 是另一种更老的方言：userinfo 是传输方式而不是 uuid。
+  if (kind === 'vmess' && (!credential || !!passwordPart)) return undefined
 
   // TUIC v5: `tuic://uuid:password@host`; Shadowrocket dialect puts both in query.
   const tuicUUID = [credential, query['uuid']].find((v) => v)
@@ -668,6 +694,10 @@ function parseStandardURL(raw: string, kind: ProxyKind, sourceID?: string): Prox
     node.password = passwordPart
   }
   if (kind === 'vmess' || kind === 'vless') node.uuid = credential
+  if (kind === 'vmess') {
+    node.cipher = query['encryption'] || 'auto'
+    node.alterID = intOrUndefined(query['alterid'] ?? query['aid'])
+  }
   if (kind === 'socks5' || kind === 'http') node.username = credential
   node.transport = transport
   node.transportMode = transport === 'xhttp' ? query['mode'] : undefined
@@ -811,8 +841,10 @@ function parseLegacyVLESS(raw: string, sourceID?: string): ProxyNode | undefined
       query[k.toLowerCase()] = v
     }
   }
-  const realityPublicKey = safeDecode(query['pbk'])
+  const realityPublicKey = safeDecode(query['pbk'])?.trim() || undefined
   const tlsValue = (query['security'] ?? query['tls'] ?? '').toLowerCase()
+  // REALITY 缺少公钥时会退化成普通 TLS，无法连接，直接拒绝。
+  if (tlsValue === 'reality' && !realityPublicKey) return undefined
   const transport = normalizedTransport(safeDecode(query['type'] ?? query['network'] ?? query['obfs']))
   const flow = safeDecode(query['flow']) ?? (query['xtls'] === '2' ? 'xtls-rprx-vision' : undefined)
   const name = proxyNameQueryValue(query) ?? fragmentName

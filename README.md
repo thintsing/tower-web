@@ -423,6 +423,14 @@ Dockerfile / docker-compose.yml  容器镜像与本地编排
 
 ## 版本更新
 
+### v0.5.5（2026-12-28）
+
+- Clash 系导出把 `client-fingerprint` 映射为 mihomo 白名单名称（`HelloChrome_133` → `chrome` 等）；REALITY 未知指纹回落 `chrome`，普通 TLS 未知指纹省略；sing-box / Hiddify 同样按 uTLS 白名单归一。
+- Hysteria 2 / TUIC 端口跳跃导出时丢弃越界、残缺条目，避免 mihomo 1.19.36 与 sing-box 因单个非法范围拒绝整份配置。
+- Shadowrocket 放开 VLESS Encryption（完整配置与分享链接）；缺 Host 的 VMess / VLESS / Trojan WebSocket / HTTPUpgrade 节点按 SNI 补全 Host（IP 服务器或分享链接来源）。
+- 拒绝缺少公钥的 REALITY 链接导入；VMess REALITY 支持 JSON / 老式 / 标准 `vmess://uuid@host` 链接解析与公钥保留导出；V2Box 跳过 VMess REALITY，Surge 跳过非 VLESS REALITY。
+- 补充对应回归自检用例。
+
 ### v0.5.4（2026-12-26）
 
 - 修复 Clash YAML 导出在 Reality + `fingerprint` 节点上重复写入 `client-fingerprint` 键，导致 Clash Verge 等严格 YAML 解析器报 `the remote profile data is invalid yaml` 的问题。
